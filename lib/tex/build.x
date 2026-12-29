@@ -13,30 +13,37 @@
 ; negative inside a box, the nodes most recent first, and the space factor
 ; in horizontal mode.
 ;
-; What is obeyed so far is a run with no macros and no paragraphs: the
-; assignments of \catcode and the integer parameters, \font and a font's
-; selector, braces, \hbox{...} at its natural width, characters with their
-; font's ligatures and kerns, spaces, \shipout and \end.  Anything else
-; stops the run saying what x-tex does not yet have.
+; What is obeyed so far is a run with macros and no paragraphs: the
+; assignments of \catcode, \sfcode, the integer parameters and the \count
+; registers, with \advance, \multiply and \divide; \def and its kin, \let,
+; \futurelet, \chardef and \countdef, after \global, \long and \outer;
+; \font and a font's selector; braces, \begingroup and \endgroup;
+; \hbox{...} at its natural width, characters with their font's ligatures
+; and kerns, spaces, \shipout and \end.  Anything else stops the run
+; saying what x-tex does not yet have.
 (module tex/build)
 
+(import tex/vec vref vset!)
 (import x/type/dict)
 (import tex/arith xn-over-d)
 (import tex/state
   c-relax c-left-brace c-right-brace c-spacer c-letter c-other-char c-par-end c-stop c-char-num
   c-make-box c-leader-ship c-ex-space c-char-given c-max-non-prefixed c-assign-int c-def-code
-  c-set-font c-def-font
-  t-cats t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-nest t-dvi t-find-font t-font-glue
-  t-par t-done i-mag
-  tx tx! cell-value cell-name tex-error tex-missing group-begin! group-code group-end! define!
-  cell-set! cs-cell primitive! int-par sf-code tex-make)
-(import tex/mouth get-next back-input!)
+  c-set-font c-def-font c-begin-group c-end-group c-end-cs-name c-register c-advance c-multiply
+  c-divide c-prefix c-let c-shorthand-def c-def c-expand-after c-no-expand c-if-test c-fi-or-else
+  c-cs-name c-convert c-the c-call t-counts t-expand t-frozen-relax tick! tok=? i-global-defs
+  t-cats t-sfs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font
+  t-font-glue t-par t-done tx tx! cell-cmd cell-value cell-name tex-error tex-missing
+  group-begin! group-code group-end! define! define-global! cs-cell primitive! i-mag int-par
+  sf-code tex-make)
+(import tex/mouth get-next back-input! back-token!)
 (import tex/scan get-x-token get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
-        scan-int scan-char-num scan-file-name)
+        scan-int scan-char-num scan-eight-bit-int scan-file-name)
+(import tex/expand tex-expand scan-toks cs-string)
 (import tex/tfm tfm-load tfm-name tfm-design-size tfm-size tfm-param tfm-char? tfm-lig-kern)
 (import tex/dvi dvi-make dvi-finish!)
 (import tex/box char-node ligature-node kern-node glue-spec glue-node hpack ship-out)
-(import x/core/doors int+ int- int< int= str-byte-len str-byte-ref char->int)
+(import x/core/doors int+ int- int* int/ int% int< int= str-byte-len str-byte-ref char->int obj-same?)
 
 (def %vmode 1)
 (def %hmode 102)
@@ -44,6 +51,7 @@
 ; The kinds of group.
 (def %simple-group 1)
 (def %hbox-group 2)
+(def %semi-simple-group 14)
 
 ; Where a finished box goes: onto the current list, or out as a page.
 (def %to-list 0)
@@ -51,11 +59,11 @@
 
 ; --- the list being built ----------------------------------------------------
 (def %frame (fn (_ t) (first (tx t t-nest))))
-(def %mode (fn (_ t) (Vector ref 0 (%frame t))))
+(def %mode (fn (_ t) (vref 0 (%frame t))))
 (def %horizontal? (fn (_ t) ((fn (_ m) (if (int= m %hmode) #t (int= m (int- 0 %hmode)))) (%mode t))))
-(def %append! (fn (_ t node) ((fn (_ f) (Vector set! 1 (pair node (Vector ref 1 f)) f)) (%frame t))))
-(def %space-factor (fn (_ t) (Vector ref 2 (%frame t))))
-(def %space-factor! (fn (_ t n) (Vector set! 2 n (%frame t))))
+(def %append! (fn (_ t node) ((fn (_ f) (vset! 1 (pair node (vref 1 f)) f)) (%frame t))))
+(def %space-factor (fn (_ t) (vref 2 (%frame t))))
+(def %space-factor! (fn (_ t n) (vset! 2 n (%frame t))))
 
 ; --- characters --------------------------------------------------------------
 
@@ -132,9 +140,9 @@
     (%append! t
       (glue-node
         (match ((int= sf 1000) normal)
-               (#t (glue-spec (int+ (Vector ref 0 normal) (if (int< sf 2000) 0 (param 7)))
-                              (first (xn-over-d (Vector ref 1 normal) sf 1000))
-                              (first (xn-over-d (Vector ref 2 normal) 1000 sf)))))))))
+               (#t (glue-spec (int+ (vref 0 normal) (if (int< sf 2000) 0 (param 7)))
+                              (first (xn-over-d (vref 1 normal) sf 1000))
+                              (first (xn-over-d (vref 2 normal) 1000 sf)))))))))
 
 ; --- boxes -------------------------------------------------------------------
 
@@ -167,19 +175,28 @@
              ((fn (_ words nodes)
                 (tx! t t-nest (rest (tx t t-nest)))
                 (%box-end! t (first words) (hpack t nodes)))
-              (group-end! t) (List reverse (Vector ref 1 (%frame t)))))
+              (group-end! t) (List reverse (vref 1 (%frame t)))))
+           ((int= code %semi-simple-group) (tex-error t "Extra }, or forgotten \\endgroup"))
            (#t (tex-missing t "every kind of group")))))
 
 ; --- assignments -------------------------------------------------------------
 
+; The control sequence an assignment is to define: its cell (tex.web
+; 1215).
+(def %r-token
+  (fn (self t)
+    (get-next t)
+    (match ((null? (tx t t-cs))
+             (if (int= (tx t t-tok) 2592) (self t) (tex-error t "Missing control sequence inserted")))
+           ((obj-same? (tx t t-cs) (tx t t-frozen-relax)) (tex-error t "Missing control sequence inserted"))
+           (#t (tx t t-cs)))))
+
 ; \font\NAME=FILE: the font is loaded, once for a size, and NAME selects
 ; it (tex.web 1257-1260).
 (def %new-font!
-  (fn (_ t)
-    ((fn (self) (get-next t) (when (if (null? (tx t t-cs)) (int= (tx t t-cmd) c-spacer) #f) (self))))
-    (when (null? (tx t t-cs)) (tex-error t "Missing control sequence inserted"))
-    (def u (tx t t-cs))
-    (define! t u c-set-font 0)
+  (fn (_ t def!)
+    (def u (%r-token t))
+    (def! u c-set-font 0)
     (scan-optional-equals t)
     (def name (scan-file-name t))
     ((fn (self i)
@@ -205,7 +222,7 @@
                (#t (int= (tfm-size font) (first (xn-over-d (tfm-design-size font) (int- 0 size) 1000)))))))
     (def loaded
       ((fn (self f) (match ((int< (tx t t-font-count) f) ()) ((this? (fonts get f)) f) (#t (self (int+ f 1))))) 1))
-    (Vector set! 2
+    (vset! 2
       (match ((null? loaded)
                ((fn (_ file)
                   (when (null? file)
@@ -217,25 +234,122 @@
              (#t loaded))
       u)))
 
-; The assignment the token last read begins (tex.web 1211).
+; N times X, and X over N, as TeX works them (tex.web 105, 106).
+(def %multiply
+  (fn (_ t n x)
+    (def a (if (int< n 0) (int- 0 n) n))
+    (def b (if (int< n 0) (int- 0 x) x))
+    (match ((int= a 0) 0)
+           ((if (int< (int/ 2147483647 a) b) #t (int< (int/ 2147483647 a) (int- 0 b))) (tex-error t "Arithmetic overflow"))
+           (#t (int* a b)))))
+(def %divide
+  (fn (_ t x n)
+    (def a (if (int< n 0) (int- 0 x) x))
+    (def b (if (int< n 0) (int- 0 n) n))
+    (match ((int= b 0) (tex-error t "Arithmetic overflow"))
+           ((int< a 0) (int- 0 (int/ (int- 0 a) b)))
+           (#t (int/ a b)))))
+
+; \advance, \multiply or \divide, OP, of a whole number (tex.web 1236).
+(def %arithmetic!
+  (fn (_ t op def!)
+    (get-x-token t)
+    (def cell
+      (match ((int= (tx t t-cmd) c-assign-int) (tx t t-chr))
+             ((int= (tx t t-cmd) c-register) (vref (scan-eight-bit-int t) (tx t t-counts)))
+             (#t (tex-missing t "arithmetic on what is not a whole number"))))
+    (scan-keyword t "by")
+    (def n (scan-int t))
+    (def! cell (cell-cmd cell)
+      (match ((int= op c-advance) (int+ (cell-value cell) n))
+             ((int= op c-multiply) (%multiply t (cell-value cell) n))
+             (#t (%divide t (cell-value cell) n))))))
+
+; \catcode, \sfcode: a character's code is set (tex.web 1232).
+(def %code!
+  (fn (_ t def!)
+    (def table (tx t t-chr))
+    (def c (scan-char-num t))
+    (scan-optional-equals t)
+    (def n (scan-int t))
+    (def most (if (eq? table (lit cat)) 15 32767))
+    (when (if (int< n 0) #t (int< most n))
+      (tex-error t (Str8 append "Invalid code (" (Str8 str n) "), should be in the range 0.." (Str8 str most))))
+    (def! (vref c (tx t (if (eq? table (lit cat)) t-cats t-sfs))) 0 n)))
+
+; \def, \gdef, \edef or \xdef, KIND 0 to 3, with the prefixes PREFIXES
+; (tex.web 1218).
+(def %def!
+  (fn (_ t kind prefixes global?)
+    (def cell (%r-token t))
+    (def toks (scan-toks t #t (not (int< kind 2)) (cs-string t cell)))
+    (def cmd (int+ c-call (int% prefixes 4)))
+    (match ((if global? #t (if (int= 1 (int% kind 2)) (not (int< (int-par t i-global-defs) 0)) #f))
+             (define-global! t cell cmd toks))
+           (#t (define! t cell cmd toks)))))
+
+; \let, and \futurelet when FUTURE?: a control sequence is given the
+; meaning of a token (tex.web 1221).
+(def %let!
+  (fn (_ t future? def!)
+    (def cell (%r-token t))
+    (match
+      (future?
+        (do (get-next t)
+            ((fn (_ tok) (get-next t) (back-input! t) (back-token! t tok)) (tx t t-tok))))
+      (#t
+        (do ((fn (self) (get-next t) (when (int= (tx t t-cmd) c-spacer) (self))))
+            (when (tok=? (tx t t-tok) 3133)
+              (do (get-next t) (when (int= (tx t t-cmd) c-spacer) (get-next t)))))))
+    (def! cell (tx t t-cmd) (tx t t-chr))))
+
+; \chardef and \countdef: a control sequence is a character's number or a
+; register (tex.web 1224).
+(def %shorthand!
+  (fn (_ t def!)
+    (def kind (tx t t-chr))
+    (def cell (%r-token t))
+    (def! cell c-relax 256)
+    (scan-optional-equals t)
+    (match ((int= kind 0) (def! cell c-char-given (scan-char-num t)))
+           ((int= kind 2) (def! cell c-assign-int (vref (scan-eight-bit-int t) (tx t t-counts))))
+           (#t (tex-missing t "\\mathchardef, \\dimendef, \\skipdef, \\muskipdef and \\toksdef")))))
+
+; The assignment the token last read begins, after \global, \long and
+; \outer, which are 4, 1 and 2 (tex.web 1211).
 (def %prefixed!
   (fn (_ t)
+    (def prefixes
+      ((fn (self a)
+         (match
+           ((int= (tx t t-cmd) c-prefix)
+             ((fn (_ a)
+                (get-non-blank-non-relax t)
+                (unless (int< c-max-non-prefixed (tx t t-cmd)) (tex-error t "You can't use a prefix with that"))
+                (self a))
+              (if (int= 0 (int% (int/ a (tx t t-chr)) 2)) (int+ a (tx t t-chr)) a)))
+           (#t a)))
+       0))
     (def cmd (tx t t-cmd))
+    (when (if (int= cmd c-def) #f (not (int= 0 (int% prefixes 4))))
+      (tex-error t "You can't use \\long or \\outer with that"))
+    (def global?
+      ((fn (_ g) (if (int< g 0) #f (if (int< 0 g) #t (not (int< prefixes 4))))) (int-par t i-global-defs)))
+    (def def!
+      (fn (_ cell cmd value) (if global? (define-global! t cell cmd value) (define! t cell cmd value))))
     (match
       ((int= cmd c-assign-int)
-        ((fn (_ cell) (scan-optional-equals t) (cell-set! t cell (scan-int t))) (tx t t-chr)))
-      ((int= cmd c-def-code)
-        (do (unless (eq? (tx t t-chr) (lit cat)) (tex-missing t "every code table"))
-            ((fn (_ c)
-               (scan-optional-equals t)
-               ((fn (_ n)
-                  (when (if (int< n 0) #t (int< 15 n))
-                    (tex-error t (Str8 append "Invalid code (" (Str8 str n) "), should be in the range 0..15")))
-                  (cell-set! t (Vector ref c (tx t t-cats)) n))
-                (scan-int t)))
-             (scan-char-num t))))
-      ((int= cmd c-set-font) (cell-set! t (tx t t-cur-font) (tx t t-chr)))
-      ((int= cmd c-def-font) (%new-font! t))
+        ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-int t))) (tx t t-chr)))
+      ((int= cmd c-register)
+        ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-int t)))
+         (vref (scan-eight-bit-int t) (tx t t-counts))))
+      ((if (int< cmd c-advance) #f (not (int< c-divide cmd))) (%arithmetic! t cmd def!))
+      ((int= cmd c-def-code) (%code! t def!))
+      ((int= cmd c-set-font) (def! (tx t t-cur-font) 0 (tx t t-chr)))
+      ((int= cmd c-def-font) (%new-font! t def!))
+      ((int= cmd c-def) (%def! t (tx t t-chr) prefixes global?))
+      ((int= cmd c-let) (%let! t (int= (tx t t-chr) 1) def!))
+      ((int= cmd c-shorthand-def) (%shorthand! t def!))
       (#t (tex-missing t "every assignment")))))
 
 ; --- the commands ------------------------------------------------------------
@@ -243,6 +357,7 @@
 ; One command read and obeyed (tex.web 1045).
 (def %step!
   (fn (_ t)
+    (tick! t)
     (get-x-token t)
     (def cmd (tx t t-cmd))
     (def character? (if (int= cmd c-letter) #t (if (int= cmd c-other-char) #t (int= cmd c-char-given))))
@@ -256,6 +371,12 @@
             (tex-missing t "paragraphs")))
       ((int= cmd c-left-brace) (group-begin! t %simple-group ()))
       ((int= cmd c-right-brace) (%right-brace! t))
+      ((int= cmd c-begin-group) (group-begin! t %semi-simple-group ()))
+      ((int= cmd c-end-group)
+        (match ((null? (group-code t)) (tex-error t "Extra \\endgroup"))
+               ((int= (group-code t) %semi-simple-group) (group-end! t))
+               (#t (tex-error t "Extra \\endgroup"))))
+      ((int= cmd c-end-cs-name) (tex-error t "Extra \\endcsname"))
       ; \par ends no paragraph inside an \hbox, and between paragraphs
       ; there is none to end.
       ((if (int= cmd c-par-end) (not (null? (tx t t-cs))) #f) ())
@@ -289,6 +410,33 @@
     (primitive! t "nullfont" c-set-font 0)
     (primitive! t "shipout" c-leader-ship 99)
     (primitive! t "hbox" c-make-box (int+ 4 %hmode))
+    (primitive! t "sfcode" c-def-code (lit sf))
+    (primitive! t "count" c-register 0)
+    (primitive! t "advance" c-advance 0)
+    (primitive! t "multiply" c-multiply 0)
+    (primitive! t "divide" c-divide 0)
+    (primitive! t "begingroup" c-begin-group 0)
+    (primitive! t "endgroup" c-end-group 0)
+    (primitive! t "endcsname" c-end-cs-name 0)
+    (primitive! t "expandafter" c-expand-after 0)
+    (primitive! t "noexpand" c-no-expand 0)
+    (primitive! t "csname" c-cs-name 0)
+    (primitive! t "the" c-the 0)
+    ; The value is the place in the list, from 0, where that matters.
+    (def all!
+      (fn (_ cmd from names)
+        ((fn (self l n) (unless (null? l) (do (primitive! t (first l) cmd n) (self (rest l) (int+ n 1))))) names from)))
+    (all! c-prefix 1 (list "long" "outer"))
+    (primitive! t "global" c-prefix 4)
+    (all! c-def 0 (list "def" "gdef" "edef" "xdef"))
+    (all! c-let 0 (list "let" "futurelet"))
+    (all! c-shorthand-def 0 (list "chardef" "mathchardef" "countdef" "dimendef" "skipdef" "muskipdef" "toksdef"))
+    (all! c-convert 0 (list "number" "romannumeral" "string" "meaning" "fontname" "jobname"))
+    (all! c-if-test 0
+      (list "if" "ifcat" "ifnum" "ifdim" "ifodd" "ifvmode" "ifhmode" "ifmmode" "ifinner" "ifvoid" "ifhbox"
+            "ifvbox" "ifx" "ifeof" "iftrue" "iffalse" "ifcase"))
+    (all! c-fi-or-else 2 (list "fi" "else" "or"))
+    (tx! t t-expand tex-expand)
     (tx! t t-nest (list (Vector of %vmode () 0)))
     (tx! t t-dvi (dvi-make sink))
     t))

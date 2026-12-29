@@ -20,8 +20,9 @@
 ; box to the DVI file as a page (part 32).
 (module tex/box)
 
+(import tex/vec vref vset!)
 (import tex/state
-  t-fonts t-dvi i-mag i-time i-day i-month i-year tx tx! tex-error tex-missing int-par)
+  t-fonts t-dvi t-counts i-mag i-time i-day i-month i-year tx tx! cell-value tex-error tex-missing int-par)
 (import tex/tfm tfm-width tfm-height tfm-depth)
 (import tex/dvi dvi-here dvi-synch-h! dvi-synch-v! dvi-prune! dvi-push! dvi-pop! dvi-place dvi-place! dvi-font! dvi-char!
         dvi-page! dvi-end-page! dvi-size!)
@@ -29,18 +30,18 @@
 
 (def n-hlist 0) (def n-ligature 6) (def n-glue 10) (def n-kern 11) (def n-char 16)
 
-(def node-kind (fn (_ n) (Vector ref 0 n)))
+(def node-kind (fn (_ n) (vref 0 n)))
 (def char-node (fn (_ font c) (Vector of n-char font c)))
 (def ligature-node (fn (_ font c chars) (Vector of n-ligature font c chars)))
 (def kern-node (fn (_ width) (Vector of n-kern width 0)))
 (def glue-spec (fn (_ width stretch shrink) (Vector of width stretch shrink 0 0)))
 (def glue-node (fn (_ spec) (Vector of n-glue spec 0)))
 
-(def box-width (fn (_ b) (Vector ref 1 b)))
-(def box-depth (fn (_ b) (Vector ref 2 b)))
-(def box-height (fn (_ b) (Vector ref 3 b)))
-(def box-shift (fn (_ b) (Vector ref 4 b)))
-(def box-list (fn (_ b) (Vector ref 5 b)))
+(def box-width (fn (_ b) (vref 1 b)))
+(def box-depth (fn (_ b) (vref 2 b)))
+(def box-height (fn (_ b) (vref 3 b)))
+(def box-shift (fn (_ b) (vref 4 b)))
+(def box-list (fn (_ b) (vref 5 b)))
 
 ; The font numbered F.
 (def %font (fn (_ t f) ((tx t t-fonts) get f)))
@@ -62,9 +63,9 @@
                      (self (rest l) (int+ w (tfm-width font c))
                            (if (int< h (tfm-height font c)) (tfm-height font c) h)
                            (if (int< d (tfm-depth font c)) (tfm-depth font c) d)))
-                   (%font t (Vector ref 1 n)) (Vector ref 2 n)))
-                ((int= kind n-kern) (self (rest l) (int+ w (Vector ref 1 n)) h d))
-                ((int= kind n-glue) (self (rest l) (int+ w (Vector ref 0 (Vector ref 1 n))) h d))
+                   (%font t (vref 1 n)) (vref 2 n)))
+                ((int= kind n-kern) (self (rest l) (int+ w (vref 1 n)) h d))
+                ((int= kind n-glue) (self (rest l) (int+ w (vref 0 (vref 1 n))) h d))
                 ((int= kind n-hlist)
                   ((fn (_ s)
                      (self (rest l) (int+ w (box-width n))
@@ -94,9 +95,9 @@
                    (dvi-font! d f (%font t f))
                    (dvi-char! d c (tfm-width (%font t f) c))
                    (self (rest l) (int+ at (tfm-width (%font t f) c))))
-                 (Vector ref 1 n) (Vector ref 2 n)))
-              ((int= kind n-kern) (self (rest l) (int+ at (Vector ref 1 n))))
-              ((int= kind n-glue) (self (rest l) (int+ at (Vector ref 0 (Vector ref 1 n)))))
+                 (vref 1 n) (vref 2 n)))
+              ((int= kind n-kern) (self (rest l) (int+ at (vref 1 n))))
+              ((int= kind n-glue) (self (rest l) (int+ at (vref 0 (vref 1 n)))))
               ((int= kind n-hlist)
                 (do (unless (null? (box-list n))
                       ((fn (_ place)
@@ -125,7 +126,10 @@
     (def mag (int-par t i-mag))
     (when (if (int< mag 1) #t (int< 32768 mag)) (tex-error t "Illegal magnification has been changed to 1000"))
     (dvi-size! d (int+ (box-height box) (box-depth box)) (box-width box))
-    (dvi-page! d (list 0 0 0 0 0 0 0 0 0 0) mag (%stamp t))
+    ; A page carries \count0 to \count9 as they stand.
+    (dvi-page! d
+      ((fn (self i) (if (int< 9 i) () (pair (cell-value (vref i (tx t t-counts))) (self (int+ i 1))))) 0)
+      mag (%stamp t))
     (%hlist-out t box 0 (box-height box) 0)
     (dvi-end-page! d)))
 

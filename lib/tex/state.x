@@ -23,9 +23,10 @@
 ; matters to TeX, which asks whether a command is below or above another.
 (module tex/state)
 
+(import tex/vec vref vset!)
 (import x/type/dict)
 (import x/type/err)
-(import x/core/doors int+ int- int< int= char->int str-byte-len str-byte-ref)
+(import x/core/doors int+ int- int< int= char->int str-byte-len str-byte-ref obj-same? obj-ref obj-set!)
 
 ; --- commands ----------------------------------------------------------------
 (def c-relax 0) (def c-left-brace 1) (def c-right-brace 2) (def c-math-shift 3)
@@ -36,7 +37,19 @@
 (def c-leader-ship 31) (def c-ex-space 64) (def c-no-boundary 65)
 (def c-min-internal 68) (def c-char-given 68) (def c-max-non-prefixed 70)
 (def c-assign-int 73) (def c-def-code 85) (def c-set-font 87) (def c-def-font 88)
-(def c-max-internal 89) (def c-max-command 100) (def c-undefined-cs 101)
+(def c-begin-group 61) (def c-end-group 62) (def c-end-cs-name 67) (def c-register 89)
+(def c-max-internal 89) (def c-advance 90) (def c-multiply 91) (def c-divide 92)
+(def c-prefix 93) (def c-let 94) (def c-shorthand-def 95) (def c-def 97)
+(def c-max-command 100) (def c-undefined-cs 101)
+; What the reader expands: at these a token is not a command to obey.
+(def c-expand-after 102) (def c-no-expand 103) (def c-if-test 105) (def c-fi-or-else 106)
+(def c-cs-name 107) (def c-convert 108) (def c-the 109) (def c-call 111)
+
+; In a macro's token list a parameter of its text is the token of command
+; c-match, the end of that text the token of c-end-match, and parameter N
+; in its body the token of c-out-param and N: numbers no character token
+; has (tex.web 207).
+(def c-out-param 5) (def c-match 13) (def c-end-match 14)
 
 ; --- a run's slots -----------------------------------------------------------
 (def t-cats 0)       ; the category codes, a cell a character
@@ -62,18 +75,55 @@
 (def t-font-glue 20) ; each font's interword glue, once made
 (def t-par 21)       ; the cell of \par
 (def t-done 22)      ; whether \end has been obeyed
-(def t-slots 23)
+(def t-counts 23)    ; the \count registers, a cell each
+(def t-conds 24)     ; the conditionals not yet ended, innermost first
+(def t-expand 25)    ; the function that expands the token last read
+(def t-frozen-relax 26) ; a \relax no definition changes
+(def t-work 27)      ; commands and expansions since storage was last collected
+(def t-slots 28)
 
-(def tx (fn (_ t k) (Vector ref k t)))
-(def tx! (fn (_ t k v) (Vector set! k v t)))
+(def tx (fn (_ t k) (obj-ref t (int+ k 1))))
+(def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
 
 ; --- cells -------------------------------------------------------------------
 (def cell-make (fn (_ level cmd value name code) (Vector of level cmd value name code)))
-(def cell-level (fn (_ c) (Vector ref 0 c)))
-(def cell-cmd (fn (_ c) (Vector ref 1 c)))
-(def cell-value (fn (_ c) (Vector ref 2 c)))
-(def cell-name (fn (_ c) (Vector ref 3 c)))
-(def cell-code (fn (_ c) (Vector ref 4 c)))
+(def cell-level (fn (_ c) (vref 0 c)))
+(def cell-cmd (fn (_ c) (vref 1 c)))
+(def cell-value (fn (_ c) (vref 2 c)))
+(def cell-name (fn (_ c) (vref 3 c)))
+(def cell-code (fn (_ c) (vref 4 c)))
+
+; --- tokens ------------------------------------------------------------------
+; A token is a character's, the number 256 COMMAND + CHARACTER, or a
+; control sequence's, its cell.
+
+(def cs-token? (fn (_ tok) (not (number? tok))))
+
+; Whether tokens A and B are the same token.
+(def tok=?
+  (fn (_ a b)
+    (match ((cs-token? a) (if (cs-token? b) (obj-same? a b) #f))
+           ((cs-token? b) #f)
+           (#t (int= a b)))))
+
+; Whether token TOK is a character's and its number is below N.
+(def tok<? (fn (_ tok n) (if (cs-token? tok) #f (int< tok n))))
+
+; --- storage -----------------------------------------------------------------
+; x frees nothing until it is asked to, and reading a token leaves a few
+; hundred objects behind it, so a run asks: once every so many commands
+; obeyed and tokens expanded.  A turn of a macro that tests a number,
+; advances a register and calls itself is 6 of those and was measured at
+; 9,600 objects; a collection was measured at 3 ms for what is kept and
+; 15 ns an object freed, against 85 ns to make one.  At 500 a collection
+; frees some 800,000 objects and its fixed part is a few per cent of the
+; time between two.
+(def %collect-every 500)
+(def tick!
+  (fn (_ t)
+    (def n (int+ (tx t t-work) 1))
+    (match ((int< n %collect-every) (tx! t t-work n))
+           (#t (do (tx! t t-work 0) (Heap collect))))))
 
 ; --- errors ------------------------------------------------------------------
 ; TeX's error message TEXT.  A run stops at its first error.
@@ -113,9 +163,9 @@
            ((fn (_ e)
               (def c (first e))
               (unless (int= (cell-level c) 1)
-                (do (Vector set! 0 (first (rest e)) c)
-                    (Vector set! 1 (first (rest (rest e))) c)
-                    (Vector set! 2 (first (rest (rest (rest e)))) c)))
+                (do (vset! 0 (first (rest e)) c)
+                    (vset! 1 (first (rest (rest e))) c)
+                    (vset! 2 (first (rest (rest (rest e)))) c)))
               (self (rest l)))
             (first l)))))
      (tx t t-save))))
@@ -126,16 +176,16 @@
     (def level (tx t t-level))
     (unless (int= (cell-level cell) level)
       (do (tx! t t-save (pair (list cell (cell-level cell) (cell-cmd cell) (cell-value cell)) (tx t t-save)))
-          (Vector set! 0 level cell)))
-    (Vector set! 1 cmd cell)
-    (Vector set! 2 value cell)))
+          (vset! 0 level cell)))
+    (vset! 1 cmd cell)
+    (vset! 2 value cell)))
 
 ; And at every level (tex.web 279).
 (def define-global!
   (fn (_ t cell cmd value)
-    (Vector set! 0 1 cell)
-    (Vector set! 1 cmd cell)
-    (Vector set! 2 value cell)))
+    (vset! 0 1 cell)
+    (vset! 1 cmd cell)
+    (vset! 2 value cell)))
 
 ; CELL, a parameter's or a code's, is given VALUE.
 (def cell-set! (fn (_ t cell value) (define! t cell (cell-cmd cell) value)))
@@ -154,7 +204,7 @@
            (#t got))))
 
 ; The cell of the active character C.
-(def active-cell (fn (_ t c) (Vector ref c (tx t t-actives))))
+(def active-cell (fn (_ t c) (vref c (tx t t-actives))))
 
 ; The primitive NAME means COMMAND with VALUE (tex.web 264).
 (def primitive!
@@ -177,15 +227,16 @@
         "righthyphenmin" "holdinginserts" "errorcontextlines"))
 
 (def i-tolerance 1) (def i-mag 17) (def i-time 20) (def i-day 21) (def i-month 22)
-(def i-year 23) (def i-max-dead-cycles 40) (def i-hang-after 41) (def i-escape-char 45)
+(def i-year 23) (def i-max-dead-cycles 40) (def i-hang-after 41) (def i-global-defs 43)
+(def i-escape-char 45)
 (def i-end-line-char 48)
 
 ; The value of integer parameter N.
-(def int-par (fn (_ t n) (cell-value (Vector ref n (tx t t-ints)))))
+(def int-par (fn (_ t n) (cell-value (vref n (tx t t-ints)))))
 
 ; The category code and the space factor code of character C.
-(def cat-code (fn (_ t c) (cell-value (Vector ref c (tx t t-cats)))))
-(def sf-code (fn (_ t c) (cell-value (Vector ref c (tx t t-sfs)))))
+(def cat-code (fn (_ t c) (cell-value (vref c (tx t t-cats)))))
+(def sf-code (fn (_ t c) (cell-value (vref c (tx t t-sfs)))))
 
 ; --- a run -------------------------------------------------------------------
 
@@ -221,6 +272,9 @@
     (tx! t t-find-font find-font)
     (tx! t t-font-glue (Dict make))
     (tx! t t-done #f)
+    (tx! t t-work 0)
+    (tx! t t-counts (Vector build 256 (fn (_ n) (cell-make 1 0 0 () -1))))
+    (tx! t t-frozen-relax (cell-make 1 c-relax 256 "relax" -1))
     (def field (fn (_ k) (if (null? date) 0 (Assoc get k date))))
     (tx! t t-ints
       (Vector from-list
@@ -244,7 +298,10 @@
   c-sub-mark c-ignore c-spacer c-letter c-other-char c-active-char c-par-end c-comment c-stop
   c-invalid-char c-char-num c-make-box c-leader-ship c-ex-space c-no-boundary c-min-internal
   c-char-given c-max-non-prefixed c-assign-int c-def-code c-set-font c-def-font c-max-internal
-  c-max-command c-undefined-cs
+  c-max-command c-undefined-cs c-begin-group c-end-group c-end-cs-name c-register c-advance
+  c-multiply c-divide c-prefix c-let c-shorthand-def c-def c-expand-after c-no-expand c-if-test
+  c-fi-or-else c-cs-name c-convert c-the c-call c-out-param c-match c-end-match
+  t-counts t-conds t-expand t-frozen-relax t-work tick! cs-token? tok=? tok<? i-global-defs
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing
