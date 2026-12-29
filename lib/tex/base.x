@@ -9,9 +9,9 @@
 (provide tex/base xn-over-d
          tfm-load tfm-name tfm-check-sum tfm-design-size tfm-size tfm-param
          tfm-char? tfm-width tfm-height tfm-depth tfm-italic tfm-lig-kern
-         tex-version tex-options tex-main tex-file tex-dvi tex-font-finder)
+         tex-version tex-options tex-main tex-file tex-dvi tex-text tex-font-finder)
 
 (import tex/arith xn-over-d)
 (import tex/tfm tfm-load tfm-name tfm-check-sum tfm-design-size tfm-size tfm-param
         tfm-char? tfm-width tfm-height tfm-depth tfm-italic tfm-lig-kern)
-(import tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-font-finder)
+(import tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-text tex-font-finder)

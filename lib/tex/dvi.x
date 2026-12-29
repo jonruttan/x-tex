@@ -27,6 +27,7 @@
 ; time half the buffer is full, so a file is never held whole.
 (module tex/dvi)
 
+(import tex/vec vref vset!)
 (import x/codec/bytes)
 (import tex/tfm tfm-name tfm-check-sum tfm-design-size tfm-size)
 (import x/core/doors int+ int- int* int/ int% int< int= char->int str-byte-ref str-byte-len str-make str->ptr ptr-set!)
@@ -65,8 +66,8 @@
 (def %fonts 16)      ; the fonts defined so far, (NUMBER . FONT), highest first
 (def %slots 17)
 
-(def %g (fn (_ d k) (Vector ref k d)))
-(def %s! (fn (_ d k x) (Vector set! k x d)))
+(def %g (fn (_ d k) (vref k d)))
+(def %s! (fn (_ d k x) (vset! k x d)))
 
 ; A writer whose bytes go to SINK.
 (def dvi-make
@@ -154,7 +155,7 @@
 ; sets a register.
 (def %change!
   (fn (_ d p by)
-    (def k ((fn (_ k) (if (int< k 0) (int+ k %buf-size) k)) (int- (Vector ref 1 p) (%g d %offset))))
+    (def k ((fn (_ k) (if (int< k 0) (int+ k %buf-size) k)) (int- (vref 1 p) (%g d %offset))))
     (ptr-set! (str->ptr (%g d %buf)) k (int+ by (char->int (str-byte-ref (%g d %buf) k))) 1)))
 
 ; The earlier move of width W to use again, looking back through MOVES
@@ -170,13 +171,13 @@
       ((null? moves) ())
       (#t
         ((fn (_ p)
-           (def info (Vector ref 2 p))
-           (def gone? (int< (Vector ref 1 p) (%g d %gone)))
+           (def info (vref 2 p))
+           (def gone? (int< (vref 1 p) (%g d %gone)))
            (def on (fn (_ state) (if gone? () (self d w (rest moves) state (int+ between 1)))))
-           (def take (fn (_ by here) (if gone? () (do (%change! d p by) (Vector set! 2 here p) (pair p between)))))
+           (def take (fn (_ by here) (if gone? () (do (%change! d p by) (vset! 2 here p) (pair p between)))))
            (def case (int+ state info))
            (match
-             ((int= (Vector ref 0 p) w)
+             ((int= (vref 0 p) w)
                (match ((if (int= case 3) #t (if (int= case 4) #t (if (int= case 15) #t (int= case 16)))) (take %to-y %y-here))
                       ((if (int= case 5) #t (if (int= case 9) #t (int= case 11))) (take %to-z %z-here))
                       ((if (int= case 1) #t (if (int= case 2) #t (if (int= case 8) #t (int= case 13)))) (pair p between))
@@ -200,23 +201,23 @@
       ((null? hit) (%plain-move! d w o))
       (#t
         ((fn (_ y?)
-           (Vector set! 2 (Vector ref 2 (first hit)) q)
+           (vset! 2 (vref 2 (first hit)) q)
            (dvi-out! d (int+ o (if y? %y0 %z0)))
            ; The moves between can no longer set the register just used.
            ((fn (self l n)
               (when (int< 0 n)
                 ((fn (_ m)
-                   (def info (Vector ref 2 m))
-                   (match (y? (match ((int= info %yz-ok) (Vector set! 2 %z-ok m))
-                                     ((int= info %y-ok) (Vector set! 2 %d-fixed m))
+                   (def info (vref 2 m))
+                   (match (y? (match ((int= info %yz-ok) (vset! 2 %z-ok m))
+                                     ((int= info %y-ok) (vset! 2 %d-fixed m))
                                      (#t ())))
-                          (#t (match ((int= info %yz-ok) (Vector set! 2 %y-ok m))
-                                     ((int= info %z-ok) (Vector set! 2 %d-fixed m))
+                          (#t (match ((int= info %yz-ok) (vset! 2 %y-ok m))
+                                     ((int= info %z-ok) (vset! 2 %d-fixed m))
                                      (#t ()))))
                    (self (rest l) (int- n 1)))
                  (first l))))
             below (rest hit)))
-         (int= (Vector ref 2 (first hit)) %y-here))))))
+         (int= (vref 2 (first hit)) %y-here))))))
 
 ; The reader moved across to H, and down to V.
 (def dvi-synch-h!
@@ -230,7 +231,7 @@
 ; box they were in has ended (tex.web 615).
 (def dvi-prune!
   (fn (_ d at)
-    (def cut (fn (self l) (match ((null? l) l) ((int< (Vector ref 1 (first l)) at) l) (#t (self (rest l))))))
+    (def cut (fn (self l) (match ((null? l) l) ((int< (vref 1 (first l)) at) l) (#t (self (rest l))))))
     (%s! d %down (cut (%g d %down)))
     (%s! d %right (cut (%g d %right)))))
 

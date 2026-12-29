@@ -16,17 +16,21 @@
 ; A token is a whole number, 256 times a command plus a character, or the
 ; cell of a control sequence.  The input stack's levels are vectors: a
 ; file's is (0 SOURCE LINE LOC LIMIT STATE NUMBER), LINE the buffer the
-; current line is in, LOC the next byte to read and LIMIT the last, and a
-; token list's is (1 TOKENS), read before whatever is under it.
+; current line is in, LOC the next byte to read and LIMIT the last; a
+; token list's is (1 TOKENS ARGS), read before whatever is under it, ARGS
+; a macro's arguments when the list is a macro's body; and (2 CELL) is a
+; control sequence \noexpand has marked.
 (module tex/mouth)
 
+(import tex/vec vref vset!)
 (import x/codec/bytes)
 (import x/sys/file)
 (import tex/state
-  c-left-brace c-right-brace c-car-ret c-sup-mark c-ignore c-spacer c-letter c-active-char
-  c-comment c-invalid-char t-input t-cmd t-chr t-cs t-tok t-align t-par t-null-cs
-  i-end-line-char tx tx! cell-cmd cell-value tex-error cs-cell active-cell int-par cat-code)
-(import x/core/doors int+ int- int* int/ int% int< int= char->int str-byte-ref str-byte-sub str-make str->ptr ptr-set!)
+  c-relax c-left-brace c-right-brace c-car-ret c-sup-mark c-ignore c-spacer c-letter
+  c-active-char c-comment c-invalid-char c-max-command c-out-param cs-token? t-null-cs t-input
+  t-cmd t-chr t-cs t-tok t-align t-par tx tx! cell-cmd cell-value tex-error cs-cell active-cell
+  i-end-line-char int-par cat-code)
+(import x/core/doors int+ int- int* int/ int% int< int= char->int str-byte-ref str-byte-sub str-byte-len str-make str->ptr ptr-set!)
 
 ; --- lines -------------------------------------------------------------------
 
@@ -67,10 +71,36 @@
               (first have) (rest have)))))
        #f))))
 
+; The lines of the string TEXT, as line-source gives a file's.
+(def string-source
+  (fn (_ text)
+    (def end (str-byte-len text))
+    ; (AT): where the next line starts.
+    (def at (pair 0 ()))
+    (fn (_)
+      (def from (first at))
+      (def stop
+        ((fn (scan i) (match ((not (int< i end)) end) ((int= (%byte text i) 10) i) (#t (scan (int+ i 1))))) from))
+      (def n
+        ((fn (self n)
+           (match ((int= n 0) 0)
+                  ((int= (%byte text (int+ from (int- n 1))) 32) (self (int- n 1)))
+                  ((int= (%byte text (int+ from (int- n 1))) 13) (self (int- n 1)))
+                  (#t n)))
+         (int- stop from)))
+      (match ((not (int< from end)) ())
+             (#t
+               ((fn (_ w)
+                  (%set-first! at (int+ stop 1))
+                  (when (int< 0 n) (Bytes put w (list text from n)))
+                  (Bytes put-u8 w 0)
+                  (pair (first (Bytes written w)) n))
+                (Bytes writer)))))))
+
 ; --- the input stack ---------------------------------------------------------
 (def %kind 0)
 (def %source 1) (def %line 2) (def %loc 3) (def %limit 4) (def %state 5) (def %number 6)
-(def %tokens 1)
+(def %tokens 1) (def %args 2)
 
 ; The reader's states: in the middle of a line, skipping blanks, and at
 ; the start of a line.
@@ -81,15 +111,34 @@
   (fn (_ t source)
     (tx! t t-input (pair (Vector of 0 source () 1 0 %new-line 0) (tx t t-input)))))
 
+; A token list that has been read to its end is dropped before another
+; goes on the stack, so a macro whose last act is to call itself does not
+; deepen it (tex.web 325, 390).
+(def %push!
+  (fn (_ t level)
+    (tx! t t-input
+      (pair level
+        ((fn (self l)
+           (match ((null? l) l)
+                  ((if (int= (vref %kind (first l)) 1) (null? (vref %tokens (first l))) #f) (self (rest l)))
+                  (#t l)))
+         (tx t t-input))))))
+
 ; The list TOKENS is read next.
-(def back-list!
-  (fn (_ t tokens)
-    (tx! t t-input (pair (Vector of 1 tokens) (tx t t-input)))))
+(def back-list! (fn (_ t tokens) (%push! t (Vector of 1 tokens ()))))
+
+; The body of a macro is read next, TOKENS, with the vector ARGS of its
+; arguments, each a token list.
+(def macro-input! (fn (_ t tokens args) (%push! t (Vector of 1 tokens args))))
+
+; The control sequence CELL is read next, and as \relax when it would
+; expand: what \noexpand leaves (tex.web 358, 369).
+(def noexpand-input! (fn (_ t cell) (%push! t (Vector of 2 cell))))
 
 ; The number of the line being read, 0 when no file is.
 (def line-number
   (fn (_ t)
-    ((fn (self l) (match ((null? l) 0) ((int= (Vector ref %kind (first l)) 0) (Vector ref %number (first l))) (#t (self (rest l)))))
+    ((fn (self l) (match ((null? l) 0) ((int= (vref %kind (first l)) 0) (vref %number (first l))) (#t (self (rest l)))))
      (tx t t-input))))
 
 ; --- tokens ------------------------------------------------------------------
@@ -113,7 +162,7 @@
 ; It is TOKEN, from a list: a brace is counted (tex.web 357).
 (def %token!
   (fn (_ t tok)
-    (match ((Vector vector? tok) (%cs! t tok))
+    (match ((cs-token? tok) (%cs! t tok))
            (#t
              ((fn (_ cmd)
                 (match ((int= cmd c-left-brace) (tx! t t-align (int+ (tx t t-align) 1)))
@@ -134,8 +183,8 @@
 ; there was one (tex.web 355).
 (def %reduce!
   (fn (_ lv k ch cat)
-    (def b (Vector ref %line lv))
-    (def limit (Vector ref %limit lv))
+    (def b (vref %line lv))
+    (def limit (vref %limit lv))
     (match
       ((not (int= cat c-sup-mark)) #f)
       ((not (int< k limit)) #f)
@@ -148,7 +197,7 @@
              (match ((int= d 3) (int+ (int* 16 (%hex c)) (%hex (%byte b (int+ k 2)))))
                     ((int< c 64) (int+ c 64))
                     (#t (int- c 64))))
-           (Vector set! %limit (int- limit d) lv)
+           (vset! %limit (int- limit d) lv)
            ((fn (self i) (unless (int< (int- limit d) i) (do (%byte! b i (%byte b (int+ i d))) (self (int+ i 1))))) k)
            #t)
          (%byte b (int+ k 1)))))))
@@ -159,17 +208,17 @@
 ; a space the blanks that follow are skipped.
 (def %control-sequence
   (fn (self t lv)
-    (def b (Vector ref %line lv))
-    (def loc (Vector ref %loc lv))
+    (def b (vref %line lv))
+    (def loc (vref %loc lv))
     (match
-      ((int< (Vector ref %limit lv) loc) (tx t t-null-cs))
+      ((int< (vref %limit lv) loc) (tx t t-null-cs))
       (#t
         ((fn (_ ch)
            (def cat (cat-code t ch))
-           (Vector set! %state (if (if (int= cat c-letter) #t (int= cat c-spacer)) %skip-blanks %mid-line) lv)
-           (def one (fn (_) (Vector set! %loc (int+ loc 1) lv) (cs-cell t (str-byte-sub b loc 1))))
+           (vset! %state (if (if (int= cat c-letter) #t (int= cat c-spacer)) %skip-blanks %mid-line) lv)
+           (def one (fn (_) (vset! %loc (int+ loc 1) lv) (cs-cell t (str-byte-sub b loc 1))))
            (match
-             ((if (int= cat c-letter) (not (int< (Vector ref %limit lv) (int+ loc 1))) #f)
+             ((if (int= cat c-letter) (not (int< (vref %limit lv) (int+ loc 1))) #f)
                ; K is one past the last character looked at, and CAT2 that
                ; character's category.
                ((fn (_ k)
@@ -178,11 +227,11 @@
                          (#t
                            ((fn (_ stop)
                               (match ((int< (int+ loc 1) stop)
-                                       (do (Vector set! %loc stop lv) (cs-cell t (str-byte-sub b loc (int- stop loc)))))
+                                       (do (vset! %loc stop lv) (cs-cell t (str-byte-sub b loc (int- stop loc)))))
                                      (#t (one))))
                             (if (int= cat2 c-letter) k (int- k 1))))))
                 ((fn (scan k)
-                   (match ((int< (Vector ref %limit lv) k) k)
+                   (match ((int< (vref %limit lv) k) k)
                           ((int= (cat-code t (%byte b k)) c-letter) (scan (int+ k 1)))
                           (#t (int+ k 1))))
                  (int+ loc 1))))
@@ -194,19 +243,19 @@
 ; dropped when it has no more (tex.web 360).
 (def %next-line!
   (fn (_ t lv)
-    (def got ((Vector ref %source lv)))
+    (def got ((vref %source lv)))
     (match
       ((null? got)
         (do (tx! t t-input (rest (tx t t-input)))
             (when (null? (tx t t-input)) (tex-error t "*** (job aborted, no legal \\end found)"))))
       (#t
         ((fn (_ end)
-           (Vector set! %line (first got) lv)
-           (Vector set! %number (int+ 1 (Vector ref %number lv)) lv)
-           (Vector set! %state %new-line lv)
-           (Vector set! %loc 0 lv)
-           (match ((if (int< end 0) #t (int< 255 end)) (Vector set! %limit (int- (rest got) 1) lv))
-                  (#t (do (%byte! (first got) (rest got) end) (Vector set! %limit (rest got) lv)))))
+           (vset! %line (first got) lv)
+           (vset! %number (int+ 1 (vref %number lv)) lv)
+           (vset! %state %new-line lv)
+           (vset! %loc 0 lv)
+           (match ((if (int< end 0) #t (int< 255 end)) (vset! %limit (int- (rest got) 1) lv))
+                  (#t (do (%byte! (first got) (rest got) end) (vset! %limit (rest got) lv)))))
          (int-par t i-end-line-char))))))
 
 ; The next token, unexpanded: the run's command, character, cell and
@@ -215,37 +264,52 @@
   (fn (self t)
     (def lv (first (tx t t-input)))
     (match
-      ((int= (Vector ref %kind lv) 1)
+      ((int= (vref %kind lv) 1)
         ((fn (_ tokens)
            (match ((null? tokens) (do (tx! t t-input (rest (tx t t-input))) (self t)))
-                  (#t (do (Vector set! %tokens (rest tokens) lv) (%token! t (first tokens))))))
-         (Vector ref %tokens lv)))
-      ((int< (Vector ref %limit lv) (Vector ref %loc lv)) (do (%next-line! t lv) (self t)))
+                  (#t
+                    ((fn (_ tok)
+                       (vset! %tokens (rest tokens) lv)
+                       (match
+                         ; A parameter in a macro's body: its argument is
+                         ; read in its place (tex.web 359).
+                         ((if (cs-token? tok) #f (int= (int/ tok 256) c-out-param))
+                           (do (%push! t (Vector of 1 (vref (int- (int% tok 256) 1) (vref %args lv)) ()))
+                               (self t)))
+                         (#t (%token! t tok))))
+                     (first tokens)))))
+         (vref %tokens lv)))
+      ((int= (vref %kind lv) 2)
+        (do (tx! t t-input (rest (tx t t-input)))
+            (%cs! t (vref %tokens lv))
+            (when (int< c-max-command (tx t t-cmd))
+              (do (tx! t t-cmd c-relax) (tx! t t-chr 257)))))
+      ((int< (vref %limit lv) (vref %loc lv)) (do (%next-line! t lv) (self t)))
       (#t
         ((fn (again c)
            (def cat (cat-code t c))
-           (def state (Vector ref %state lv))
-           (def end-line! (fn (_) (Vector set! %loc (int+ 1 (Vector ref %limit lv)) lv)))
+           (def state (vref %state lv))
+           (def end-line! (fn (_) (vset! %loc (int+ 1 (vref %limit lv)) lv)))
            (match
              ((int= cat c-ignore) (self t))
              ((int= cat 0) (%cs! t (%control-sequence t lv)))
-             ((int= cat c-active-char) (do (Vector set! %state %mid-line lv) (%cs! t (active-cell t c))))
+             ((int= cat c-active-char) (do (vset! %state %mid-line lv) (%cs! t (active-cell t c))))
              ((int= cat c-sup-mark)
                ((fn (_ b loc limit)
                   (match
                     ((if (int< loc limit) (if (int= (%byte b loc) c) (int< (%byte b (int+ loc 1)) 128) #f) #f)
                       ((fn (_ c1)
                          (match ((if (%hex? c1) (if (int< (int+ loc 1) limit) (%hex? (%byte b (int+ loc 2))) #f) #f)
-                                  (do (Vector set! %loc (int+ loc 3) lv)
+                                  (do (vset! %loc (int+ loc 3) lv)
                                       (again (int+ (int* 16 (%hex c1)) (%hex (%byte b (int+ loc 2)))))))
-                                (#t (do (Vector set! %loc (int+ loc 2) lv)
+                                (#t (do (vset! %loc (int+ loc 2) lv)
                                         (again (if (int< c1 64) (int+ c1 64) (int- c1 64)))))))
                        (%byte b (int+ loc 1))))
-                    (#t (do (Vector set! %state %mid-line lv) (%char! t cat c)))))
-                (Vector ref %line lv) (Vector ref %loc lv) (Vector ref %limit lv)))
+                    (#t (do (vset! %state %mid-line lv) (%char! t cat c)))))
+                (vref %line lv) (vref %loc lv) (vref %limit lv)))
              ((int= cat c-invalid-char) (tex-error t "Text line contains an invalid character"))
              ((int= cat c-spacer)
-               (match ((int= state %mid-line) (do (Vector set! %state %skip-blanks lv) (%char! t c-spacer 32)))
+               (match ((int= state %mid-line) (do (vset! %state %skip-blanks lv) (%char! t c-spacer 32)))
                       (#t (self t))))
              ((int= cat c-car-ret)
                (do (end-line!)
@@ -254,23 +318,25 @@
                           (#t (%cs! t (tx t t-par))))))
              ((int= cat c-comment) (do (end-line!) (self t)))
              ((int= cat c-left-brace)
-               (do (Vector set! %state %mid-line lv) (tx! t t-align (int+ (tx t t-align) 1)) (%char! t cat c)))
+               (do (vset! %state %mid-line lv) (tx! t t-align (int+ (tx t t-align) 1)) (%char! t cat c)))
              ((int= cat c-right-brace)
-               (do (Vector set! %state %mid-line lv) (tx! t t-align (int- (tx t t-align) 1)) (%char! t cat c)))
-             (#t (do (Vector set! %state %mid-line lv) (%char! t cat c)))))
-         ((fn (_ loc) (Vector set! %loc (int+ loc 1) lv) (%byte (Vector ref %line lv) loc))
-          (Vector ref %loc lv)))))))
+               (do (vset! %state %mid-line lv) (tx! t t-align (int- (tx t t-align) 1)) (%char! t cat c)))
+             (#t (do (vset! %state %mid-line lv) (%char! t cat c)))))
+         ((fn (_ loc) (vset! %loc (int+ loc 1) lv) (%byte (vref %line lv) loc))
+          (vref %loc lv)))))))
 
-; The token last read is read again next (tex.web 325).
-(def back-input!
-  (fn (_ t)
-    (def tok (tx t t-tok))
-    (unless (Vector vector? tok)
+; The token TOK is read next, and the token last read is read again next
+; (tex.web 325).
+(def back-token!
+  (fn (_ t tok)
+    (unless (cs-token? tok)
       ((fn (_ cmd)
          (match ((int= cmd c-left-brace) (tx! t t-align (int- (tx t t-align) 1)))
                 ((int= cmd c-right-brace) (tx! t t-align (int+ (tx t t-align) 1)))
                 (#t ())))
        (int/ tok 256)))
     (back-list! t (list tok))))
+(def back-input! (fn (_ t) (back-token! t (tx t t-tok))))
 
-(provide tex/mouth line-source input-file! back-list! back-input! line-number get-next)
+(provide tex/mouth line-source string-source input-file! back-list! macro-input! noexpand-input! back-token!
+         back-input! line-number get-next)

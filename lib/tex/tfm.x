@@ -26,6 +26,7 @@
 ; it, and a character's word and the program's steps are read from them.
 (module tex/tfm)
 
+(import tex/vec vref vset!)
 (import x/codec/bytes)
 (import x/type/err)
 (import tex/arith xn-over-d)
@@ -122,23 +123,23 @@
     (def alpha (int* (rest fit) (first fit)))
     (def table (fn (_ i n) (%table b i n (first fit) alpha beta name)))
     (def f (Vector make %slots ()))
-    (Vector set! %name name f)
-    (Vector set! %buf b f)
-    (Vector set! %check (list b header 4) f)
-    (Vector set! %design design f)
-    (Vector set! %size z f)
-    (Vector set! %first bc f)
-    (Vector set! %last ec f)
-    (Vector set! %chars chars f)
-    (Vector set! %widths (table widths nw) f)
-    (Vector set! %heights (table heights nh) f)
-    (Vector set! %depths (table depths nd) f)
-    (Vector set! %italics (table italics ni) f)
-    (Vector set! %program program f)
-    (Vector set! %kerns (table kerns nk) f)
+    (vset! %name name f)
+    (vset! %buf b f)
+    (vset! %check (list b header 4) f)
+    (vset! %design design f)
+    (vset! %size z f)
+    (vset! %first bc f)
+    (vset! %last ec f)
+    (vset! %chars chars f)
+    (vset! %widths (table widths nw) f)
+    (vset! %heights (table heights nh) f)
+    (vset! %depths (table depths nd) f)
+    (vset! %italics (table italics ni) f)
+    (vset! %program program f)
+    (vset! %kerns (table kerns nk) f)
     ; The first parameter, the slant, is a pure ratio and is not scaled
     ; (tex.web 575).
-    (Vector set! %params
+    (vset! %params
       (Vector build np
         (fn (_ k)
           (def i (int+ params (int* 4 k)))
@@ -150,44 +151,44 @@
       f)
     f))
 
-(def tfm-name (fn (_ f) (Vector ref %name f)))
-(def tfm-check-sum (fn (_ f) (Vector ref %check f)))
-(def tfm-design-size (fn (_ f) (Vector ref %design f)))
-(def tfm-size (fn (_ f) (Vector ref %size f)))
+(def tfm-name (fn (_ f) (vref %name f)))
+(def tfm-check-sum (fn (_ f) (vref %check f)))
+(def tfm-design-size (fn (_ f) (vref %design f)))
+(def tfm-size (fn (_ f) (vref %size f)))
 
 ; Parameter N of the font, from 1; 0 for one the file does not hold.
 (def tfm-param
   (fn (_ f n)
-    (def ps (Vector ref %params f))
-    (if (int< (Vector length ps) n) 0 (Vector ref (int- n 1) ps))))
+    (def ps (vref %params f))
+    (if (int< (Vector length ps) n) 0 (vref (int- n 1) ps))))
 
 ; Where character C's char_info word is in the buffer, or nil for a
 ; character outside the file's range.
 (def %info
   (fn (_ f c)
-    (match ((int< c (Vector ref %first f)) ())
-           ((int< (Vector ref %last f) c) ())
-           (#t (int+ (Vector ref %chars f) (int* 4 (int- c (Vector ref %first f))))))))
+    (match ((int< c (vref %first f)) ())
+           ((int< (vref %last f) c) ())
+           (#t (int+ (vref %chars f) (int* 4 (int- c (vref %first f))))))))
 
 ; Whether the font has character C: one in range whose width index is not 0.
 (def tfm-char?
   (fn (_ f c)
     (def i (%info f c))
-    (if (null? i) #f (int< 0 (%byte(Vector ref %buf f) i)))))
+    (if (null? i) #f (int< 0 (%byte(vref %buf f) i)))))
 
 ; The width, height, depth and italic correction of character C, which
 ; the font has.
 (def tfm-width
-  (fn (_ f c) (Vector ref (%byte(Vector ref %buf f) (%info f c)) (Vector ref %widths f))))
+  (fn (_ f c) (vref (%byte(vref %buf f) (%info f c)) (vref %widths f))))
 (def tfm-height
   (fn (_ f c)
-    (Vector ref (int>> (%byte(Vector ref %buf f) (int+ 1 (%info f c))) 4) (Vector ref %heights f))))
+    (vref (int>> (%byte(vref %buf f) (int+ 1 (%info f c))) 4) (vref %heights f))))
 (def tfm-depth
   (fn (_ f c)
-    (Vector ref (int& (%byte(Vector ref %buf f) (int+ 1 (%info f c))) 15) (Vector ref %depths f))))
+    (vref (int& (%byte(vref %buf f) (int+ 1 (%info f c))) 15) (vref %depths f))))
 (def tfm-italic
   (fn (_ f c)
-    (Vector ref (int>> (%byte(Vector ref %buf f) (int+ 2 (%info f c))) 2) (Vector ref %italics f))))
+    (vref (int>> (%byte(vref %buf f) (int+ 2 (%info f c))) 2) (vref %italics f))))
 
 ; What the font's program says of LEFT followed by RIGHT, two characters it
 ; has: nil for nothing, (kern . WIDTH) for space to put between them, or
@@ -198,9 +199,9 @@
 ; skip of 128 or more ends the program.
 (def tfm-lig-kern
   (fn (_ f left right)
-    (def b (Vector ref %buf f))
+    (def b (vref %buf f))
     (def i (%info f left))
-    (def base (Vector ref %program f))
+    (def base (vref %program f))
     (def step
       (fn (self at)
         (def skip (%byte b at))
@@ -209,7 +210,7 @@
                  ((fn (_ op rem)
                     (match ((int< op 128) (pair (lit lig) (pair op rem)))
                            (#t (pair (lit kern)
-                                     (Vector ref (int+ (int* 256 (int- op 128)) rem) (Vector ref %kerns f))))))
+                                     (vref (int+ (int* 256 (int- op 128)) rem) (vref %kerns f))))))
                   (%byte b (int+ at 2)) (%byte b (int+ at 3))))
                ((int< skip 128) (self (int+ at (int* 4 (int+ skip 1)))))
                (#t ()))))

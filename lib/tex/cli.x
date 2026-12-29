@@ -21,8 +21,9 @@
 (import x/sys/date)
 (import x/sys/bundle)
 (import x/codec/bytes)
-(import tex/mouth line-source input-file! line-number)
+(import tex/mouth line-source string-source input-file! line-number)
 (import tex/build tex-new tex-run!)
+(import x/core/doors int=)
 
 (def tex-version "0.1.0")
 
@@ -59,26 +60,42 @@
                 (#t (self (rest l)))))
        folders))))
 
-; The folders a font is looked for in, for the input at PATH.
-(def %font-folders
-  (fn (_ path)
-    ((fn (_ root) (List append (list (%folder path) "") (if (null? root) () (list (Str8 append root "/resources/tfm/")))))
+; The folders a font is looked for in after FOLDERS: here, then the
+; bundle's own.
+(def %with-fonts
+  (fn (_ folders)
+    ((fn (_ root) (List append folders (list "") (if (null? root) () (list (Str8 append root "/resources/tfm/")))))
      (guard (e ()) (Bundle root "tex")))))
+
+; The folders a font is looked for in, for the input at PATH.
+(def %font-folders (fn (_ path) (%with-fonts (list (%folder path)))))
+
+; The run T obeys its input to \end: #t when a page was shipped.  An error
+; is raised with the line it was met on, and DATA.
+(def %obey
+  (fn (_ t data)
+    (def ended (guard (e (pair (lit failed) e)) (pair (lit ran) (tex-run! t))))
+    (match ((eq? (first ended) (lit ran)) (rest ended))
+           ((Err err? (rest ended))
+             (Err raise (lit tex)
+               (Str8 append "! " ((rest ended) msg) "."
+                            (if (int= (line-number t) 0) "" (Str8 append "\nl." (Str8 str (line-number t)))))
+               data))
+           (#t (error (rest ended))))))
 
 ; The file at PATH set by a run that starts on DATE and finds fonts in
 ; FOLDERS, its DVI bytes given to SINK a region at a time: #t when a page
-; was shipped.  An error is raised with the line it was met on.
+; was shipped.
 (def tex-file
   (fn (_ path folders date sink)
     (def fd (File open path (lit rdonly)))
     (when (< fd 0) (Err raise (lit io) "I can't find file" path))
     (def t (tex-new (tex-font-finder folders) date sink))
     (input-file! t (line-source fd))
-    (def ended (guard (e (pair (lit failed) e)) (pair (lit ran) (tex-run! t))))
+    (def ended (guard (e (pair (lit failed) e)) (pair (lit ran) (%obey t path))))
     (File close fd)
     (match ((eq? (first ended) (lit ran)) (rest ended))
-           ((Err err? (rest ended))
-             (Err raise (lit tex) (Str8 append "! " ((rest ended) msg) ".\nl." (Str8 str (line-number t))) path))
+           ((Err err? (rest ended)) (Err raise (lit tex) ((rest ended) msg) path))
            (#t (error (rest ended))))))
 
 ; The DVI file TeX writes for the file at PATH on DATE, whole: a region,
@@ -87,6 +104,15 @@
   (fn (_ path date)
     (def w (Bytes writer))
     (match ((tex-file path (%font-folders path) date (fn (_ r) (Bytes put w r))) (Bytes written w))
+           (#t ()))))
+
+; And for the string TEXT, its lines read as a file's are.
+(def tex-text
+  (fn (_ text date)
+    (def w (Bytes writer))
+    (def t (tex-new (tex-font-finder (%with-fonts ())) date (fn (_ r) (Bytes put w r))))
+    (input-file! t (string-source text))
+    (match ((%obey t ()) (Bytes written w))
            (#t ()))))
 
 ; ARGS, the command line after the launcher's options: the exit status.
@@ -126,4 +152,4 @@
              (Str8 append (first files) ".tex")
              (first files)))))))
 
-(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-font-finder)
+(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-text tex-font-finder)

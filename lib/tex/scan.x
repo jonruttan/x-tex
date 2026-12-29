@@ -12,10 +12,12 @@
 ; unread.
 (module tex/scan)
 
+(import tex/vec vref vset!)
 (import tex/state
-  c-relax c-left-brace c-right-brace c-spacer c-letter c-other-char c-min-internal c-max-internal
-  c-max-command c-undefined-cs c-assign-int c-def-code c-char-given
-  t-cmd t-chr t-cs t-tok t-align tx tx! cell-value cell-code tex-error tex-missing cat-code)
+  c-relax c-left-brace c-right-brace c-spacer c-other-char c-min-internal c-char-given
+  c-assign-int c-def-code c-max-internal c-max-command c-register t-counts t-expand tick!
+  cs-token? t-cmd t-chr t-cs t-tok t-align tx tx! cell-value cell-code tex-error tex-missing
+  cat-code sf-code)
 (import tex/mouth get-next back-input! back-list!)
 (import x/codec/bytes)
 (import x/core/doors int+ int- int* int< int= char->int str-byte-ref)
@@ -30,15 +32,14 @@
   (fn (_ t c)
     (if (null? (tx t t-cs)) (if (int= (tx t t-cmd) c-other-char) (int= (tx t t-chr) c) #f) #f)))
 
-; The next token, expanded (tex.web 380).  Nothing expands yet: a macro or
-; a conditional is refused, and an undefined control sequence is TeX's
-; error.
+; The next token that is a command: what expands is expanded until one is
+; read (tex.web 380).  The expander is the run's, tex/expand's, which
+; itself reads through here.
 (def get-x-token
-  (fn (_ t)
+  (fn (self t)
     (get-next t)
     (when (int< c-max-command (tx t t-cmd))
-      (match ((int= (tx t t-cmd) c-undefined-cs) (tex-error t "Undefined control sequence"))
-             (#t (tex-missing t "macros and conditionals"))))))
+      (do (tick! t) ((tx t t-expand) t) (self t)))))
 
 ; The next token that is not a blank, and the next that is neither a
 ; blank nor \relax (tex.web 406, 404).
@@ -92,13 +93,15 @@
 
 ; The value of the internal quantity the token last read names, a whole
 ; number (tex.web 413).
-(def %scan-internal-int
+(def scan-internal-int
   (fn (_ t)
     (def cmd (tx t t-cmd))
     (match ((int= cmd c-assign-int) (cell-value (tx t t-chr)))
            ((int= cmd c-char-given) (tx t t-chr))
+           ((int= cmd c-register) (cell-value (vref (scan-eight-bit-int t) (tx t t-counts))))
            ((int= cmd c-def-code)
              (match ((eq? (tx t t-chr) (lit cat)) (cat-code t (scan-char-num t)))
+                    ((eq? (tx t t-chr) (lit sf)) (sf-code t (scan-char-num t)))
                     (#t (tex-missing t "every code table as a number"))))
            (#t (tex-missing t "every internal quantity as a number")))))
 
@@ -130,14 +133,14 @@
                             (tx t t-chr)))
                       (#t (cell-code (tx t t-cs)))))))
         ((if (int< (tx t t-cmd) c-min-internal) #f (not (int< c-max-internal (tx t t-cmd))))
-          (%scan-internal-int t))
+          (scan-internal-int t))
         (#t
           ((fn (_ radix)
              (unless (int= radix 10) (get-x-token t))
              (def most (match ((int= radix 10) 214748364) ((int= radix 8) 268435456) (#t 134217728)))
              (def digit
                (fn (_ tok)
-                 (match ((Vector vector? tok) ())
+                 (match ((cs-token? tok) ())
                         ((if (int< tok (int+ %other 48)) #f (if (int< tok (int+ %other (int+ 48 radix))) (int< tok (int+ %other 58)) #f))
                           (int- tok (int+ %other 48)))
                         ((not (int= radix 16)) ())
@@ -166,6 +169,13 @@
     (when (if (int< n 0) #t (int< 255 n)) (tex-error t "Bad character code"))
     n))
 
+; A register's number, 0 to 255 (tex.web 433).
+(def scan-eight-bit-int
+  (fn (_ t)
+    (def n (scan-int t))
+    (when (if (int< n 0) #t (int< 255 n)) (tex-error t "Bad register code"))
+    n))
+
 ; A file's name: the characters up to a space, or to a token that is not
 ; a character (tex.web 526).
 (def scan-file-name
@@ -180,4 +190,5 @@
          (#t (do (Bytes put-u8 w (tx t t-chr)) (get-x-token t) (self))))))))
 
 (provide tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals
-         scan-left-brace scan-keyword scan-int scan-char-num scan-file-name)
+         scan-left-brace scan-keyword scan-internal-int scan-int scan-char-num scan-eight-bit-int
+         scan-file-name)

@@ -1,0 +1,32 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6 \catcode`\^=7
+\year=1984 \month=1 \day=2 \time=3
+\font\rm=cmr10 \rm
+\def\a{A}\def\b#1{[#1]}\def\c#1#2{#2#1}
+\def\d#1.#2,{(#1;#2)}
+\def\e#1#{<#1>}
+\def\p#1ab{(#1)}
+\long\def\f#1{#1}\gdef\g{G}
+\edef\h{\a\b{x}\noexpand\a\the\year}\def\a{Z}
+\let\i=\a \let\j a
+\def\o{\def\k##1{<##1>}}\o
+\count1=5 \countdef\n=2 \n=3 \advance\n by 4 \multiply\n 3 \divide\n by 2
+\chardef\q=`Q
+\def\t{\ifx\next a1\else0\fi}
+\shipout\hbox{\a\b{bc}\b{{d}}\c xy\c x y\d one.two,\e uv{w}\f{f\g}\h\i\j\q\k{k}
+  \p aab\p xaaab\p{ab}ab
+  \number\n\ \romannumeral 1984\ \string\foo\string~\ \the\count1 \the\catcode`\{
+  \csname a\endcsname\expandafter\b\a\csname undefined\endcsname
+  \ifnum\n<11 T\else F\fi \ifx\i\a S\else D\fi \ifx\a\g S\else D\fi
+  \if aa1\else0\fi \ifcat a12\else3\fi \ifodd\n O\else E\fi
+  \ifcase 2 zero\or one\or two\or three\else many\fi
+  \ifcase 7 zero\or one\else many\fi \ifcase -1 zero\fi
+  \iftrue\iffalse x\else y\fi\fi \ifhmode H\fi\ifvmode V\fi\ifinner I\fi\ifmmode M\fi
+  \futurelet\next\t a\futurelet\next\t b
+  \if\noexpand\a\relax r\fi \ifnum1=\ifx\a\a 1\else 2\fi t\fi
+  {\def\a{L}\a\gdef\g{g}\global\let\i\a}\a\g\i
+  \begingroup\n=1 \number\n\endgroup\number\n}
+\def\body{x}
+\def\loop{\ifnum\count1>0 \body\advance\count1 by-1 \expandafter\loop\fi}
+\count0=7 \count3=-2 \global\advance\count9 by "7F
+\shipout\hbox{\loop\number\count1}
+\end

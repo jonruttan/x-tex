@@ -28,3 +28,25 @@ TeX (tests/fixtures/mk.sh, `tex -ini`), and the input sets \year, \month,
 ```
 ---
     (340 #t)
+
+## macros
+
+### definitions with and without delimiters, \edef, \let, \futurelet, registers, \csname, \expandafter, \number, \romannumeral, \string, \the, every conditional that needs no dimension, groups, and a macro that calls itself last
+
+```tex
+(def made (tex-dvi "tests/fixtures/macros.tex" ()))
+(def want (Bytes of-file "tests/fixtures/macros.dvi"))
+(write (list (Bytes length made) (Bytes same? made want)))
+```
+---
+    (364 #t)
+
+### nine parameters, delimiters that are a space and \par, braces kept and taken off, \outer, an active character, \escapechar, the null control sequence, a \csname that ends with its group, \globaldefs, \sfcode, numbers in every radix, and a loop of 2500 turns
+
+```tex
+(def made (tex-dvi "tests/fixtures/expand.tex" ()))
+(def want (Bytes of-file "tests/fixtures/expand.dvi"))
+(write (list (Bytes length made) (Bytes same? made want)))
+```
+---
+    (432 #t)

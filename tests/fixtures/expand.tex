@@ -1,0 +1,36 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6 \catcode`\~=13
+\year=1986 \month=5 \day=31 \time=1439
+\font\rm=cmr10 \rm
+\def~{T}\def\a{A}
+\def\nine#1#2#3#4#5#6#7#8#9{#9#8#7#6#5#4#3#2#1}
+\def\d#1.#2,{(#1;#2)}\def\s#1 {<#1>}
+\long\def\l#1\par{[#1]}\outer\def\o{O}
+\def\\{\let\sp= }\\ %
+\def\m#1{\edef\r##1{#1##1\a\noexpand\a\noexpand~~\the\count1}}
+\count1=-7 \count2=7 \countdef\c=3 \c="7FFFFFFF
+\shipout\hbox{\nine 123456789\nine{a}{bc}defg{}hi\d{one}.two,\d{o}ne.{t,w}o,\s x \s{y z} %
+  \l a\par b\par\o\sp.\m{q}\r{z}\def\a{B}\r z
+  \number-0012 \number"FF \number'77 \number`\a\ \number\c\ \romannumeral 0 \romannumeral-5 %
+  \romannumeral 3999 \romannumeral 4000
+  {\escapechar=`! \string\x\string~\escapechar=-1 \string\y\string\\}\expandafter\string\csname\endcsname
+  \expandafter\expandafter\expandafter\a\expandafter\a\a
+  \expandafter\ifx\csname zz\endcsname\relax R\else U\fi
+  {\expandafter\def\csname y y\endcsname{Y}\csname y y\endcsname}%
+  \expandafter\ifx\csname y y\endcsname\relax R\else U\fi
+  \ifcat\noexpand~\noexpand~C\fi \if\noexpand~\noexpand~I\fi \if~TJ\fi \ifcat~aK\fi
+  \ifnum\count1<-\count2 L\else\ifnum-\count1=\count2 E\else G\fi\fi
+  \ifnum\count1>\count2 \ifcase 1 a\or b\else c\fi\else S\fi
+  \ifcase 1 \iftrue x\else y\fi\or\ifnum1=1 one\else\or two\fi\or three\fi
+  \iffalse\ifcase 0 \or\else\fi\else F\fi \ifodd-3 O\fi\ifodd 0 \else Z\fi
+  \ifx\sp\undefined \else\ifx\undefined\undefinedtoo D\fi\fi \ifx aa1\fi\ifx a~\else2\fi
+  \def\x#1{#1}\def\y#1{#1}\def\z#1{ #1}\ifx\x\y 3\fi\ifx\x\z\else4\fi
+  \long\def\y#1{#1}\ifx\x\y\else5\fi \let\y\x\ifx\x\y 6\fi \ifx\relax\relax 7\fi
+  \globaldefs=1 {\def\g{g}\c=5 }\globaldefs=-1 {\global\def\h{h}\gdef\k{k}}\globaldefs=0
+  \g\number\c\ifx\h\undefined 8\fi\ifx\k\undefined 9\fi
+  \sfcode`\.=3000 \sfcode`\,=1250 a. b, c\the\sfcode`\.{} \chardef\q=`\q{}\the\q\q
+  \multiply\c by -3 \number\c\ \divide\c by 2 \number\c\ \advance\c -\c \number\c}
+\count1=2500
+\def\loop{\ifnum\count1>0 \advance\count1 by-1 \expandafter\loop\fi}
+\loop
+\shipout\hbox{\number\count1}
+\end

@@ -22,14 +22,18 @@ A run starts as IniTeX does, with the primitives and no format.
 | The DVI file, with TeX's choice of `w x y z` moves | `tex/dvi` | preamble, pages, fonts, postamble; no rules yet |
 | Lines into tokens by category code, `^^` notation | `tex/mouth` | one file; no `\input` |
 | Numbers, keywords, file names | `tex/scan` | whole numbers; no dimensions or glue |
-| The table of equivalents and grouping | `tex/state` | `\catcode`, the integer parameters, fonts |
+| Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\the` of a number; `\if`, `\ifcat`, `\ifnum`, `\ifodd`, `\ifx`, `\ifcase`, the mode tests |
+| The table of equivalents and grouping | `tex/state` | `\catcode`, `\sfcode`, the integer parameters, `\count`, fonts |
 | Boxes | `tex/box` | `\hbox{...}` at its natural width, `\shipout` |
-| The commands | `tex/build` | characters, spaces, braces, `\font`, `\char`, `\end` |
+| The commands | `tex/build` | characters, spaces, groups, `\def` and its kin, `\let`, `\futurelet`, `\chardef`, `\countdef`, `\advance`, `\multiply`, `\divide`, `\font`, `\char`, `\end` |
 
-Not yet: macros and conditionals, paragraphs and line breaking, the page
-builder, dimensions, glue setting, rules, vertical boxes, math, alignments,
-hyphenation, the log file, error recovery, and formats, `plain.tex` among
-them. A run that meets one of these stops and says which.
+Not yet: paragraphs and line breaking, the page builder, dimensions, glue
+setting, rules, vertical boxes, math, alignments, hyphenation, `\input`,
+token registers, `\uppercase`, `\meaning`, the log file, error recovery,
+and formats, `plain.tex` among them. A run that meets one of these stops
+and says which.
+
+A run stops at its first error, with TeX's message for it and the line.
 
 ## Fonts
 
