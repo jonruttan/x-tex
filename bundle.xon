@@ -1,0 +1,13 @@
+; bundle.xon -- what this bundle is.
+
+(name "tex")
+
+; Self-contained: this bundle depends on nothing but the platform.
+;
+; Helium, plus exactly the libraries this bundle imports and nothing
+; ambient: TeX's arithmetic is on whole numbers, so none of the tower.
+(dialect he)
+
+(requires-release "v0.72.0")
+
+(entry run)
