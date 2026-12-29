@@ -1,0 +1,40 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=1990 \month=3 \day=14 \time=159 \mag=2000
+\font\rm=cmr10 \font\big=cmr10 at 14.4pt \rm
+\dimen0=1.5pt \dimen1=-.25in \dimendef\d=2 \d=12bp \dimen3=2cm \dimen4=10mm \dimen5=1dd
+\dimen6=1cc \dimen7=65537sp \dimen8=1pc \dimen9=2em \dimen10=1.5ex \dimen11=3\dimen0
+\dimen12=-1.5\d \dimen13=\dimen0 \dimen14=1,5pt \dimen15="10pt \dimen16='10 pt
+\dimen17=1truein \dimen18=0.3333333333333pt \dimen19=16383.99999pt \dimen20=.pt
+\dimen21=7 true pt \dimen22=1 PT \dimen23=- - 3.0625pt \big \dimen24=1em \rm
+\skip0=1pt plus 2pt minus 3pt \skip1=0pt plus 1fil minus 1fill \skipdef\s=2 \s=\skip0
+\skip3=1pt plus 1 fil l l \skip4=-\skip0 \skip5=\dimen0 plus\dimen0 \skip6=2\skip0
+\skip7=1pt plus 2.5fil minus-1fil \skip8=3pt \skip9=1pt plus 0fil minus 0fill
+\hsize=100pt \parindent 20pt \hfuzz=-1sp
+\advance\dimen0 by 1pt \multiply\dimen0 by 3 \divide\dimen0 2
+\advance\skip0 by 0pt plus 1fil \multiply\skip0 2 \divide\s by 3 \advance\skip8 by\skip7
+\count1=\dimen0 \count2=\skip0 \count3=-\d \dimen25=\skip0 \dimen26=\count1 sp
+\count5=3 \dimen27=\count5\dimen0 \advance\skip9 -\skip9
+\def\each#1#2{\count9=0 \count8=#2 \again#1}
+\def\again#1{\ifnum\count9<\count8 \the#1\count9;\advance\count9 by 1 \expandafter\again\expandafter#1\fi}
+\shipout\hbox{\each\dimen{14}}
+\shipout\hbox{\count9=14 \count8=28 \again\dimen}
+\shipout\hbox{\each\skip{10}}
+\shipout\hbox{\the\hsize;\the\parindent;\the\hfuzz;\the\d;\the\s;\the\spaceskip;\the\count1;\the\count2;\the\count3;%
+  \ifdim\dimen0<1pt L\else G\fi\ifdim 1in=72.27pt E\fi\ifdim 1pt>.99999pt G\fi\ifdim\skip0=\dimen0\else N\fi}
+\sfcode`\.=3000
+\shipout\hbox{A\kern1pt B\kern-2pt C\hskip 3pt plus 1pt D\hfil E\hfill F\hss G\hfilneg H \spaceskip=5pt plus 1pt I J\xspaceskip=7pt
+  K. L \spaceskip=0pt M. N\big A B}
+\shipout\hbox to 200pt{A\hfil B\hskip 0pt plus 2fil C}
+\shipout\hbox to 100pt{A B C D}
+\shipout\hbox to 55pt{A B C D E F}
+\shipout\hbox to 10pt{A B C D}
+\shipout\hbox spread 10pt{A B \hbox to 50pt{x\hss y} C\hbox spread-3pt{a b c}}
+\shipout\hbox to 1000000sp{\hskip 0pt plus 150000000sp A\hskip 0pt plus 300000000sp B}
+\shipout\hbox to 50pt{\hskip 0pt plus -1pt A\hskip 0pt plus 3pt B\hskip 0pt plus 7pt C}
+\shipout\hbox to 50pt{\hskip 0pt plus 1fil minus 5pt A\hskip 10pt minus 1fill B\hskip 0pt minus 1filll}
+\shipout\hbox to 0pt{\hskip 0pt plus 1fil minus 5pt A\hskip 10pt minus 1fill B\hskip 0pt minus 1fill C}
+\shipout\hbox to 77.7pt{\hskip 0pt plus 3pt A\hskip 0pt plus 3pt B\hskip 0pt plus 3pt C\hskip 0pt plus 3pt D\hskip 0pt plus 3pt E\hskip 0pt plus 3pt F\hskip 0pt plus 3pt}
+\shipout\hbox to 10000pt{\hskip 0pt plus 16383pt A\hskip 0pt plus 15000pt B}
+\shipout\hbox to 3pt{\hskip 8000pt minus 16383pt A\hskip 8000pt minus 15000.3pt B}
+\shipout\hbox to 10000pt{\hskip 0pt plus 16383pt A\hskip 0pt plus 16000pt B\hskip 0pt plus 9999.77pt C}
+\end

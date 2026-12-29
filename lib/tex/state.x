@@ -34,9 +34,9 @@
 (def c-sub-mark 8) (def c-ignore 9) (def c-spacer 10) (def c-letter 11)
 (def c-other-char 12) (def c-active-char 13) (def c-par-end 13) (def c-comment 14)
 (def c-stop 14) (def c-invalid-char 15) (def c-char-num 16) (def c-make-box 20)
-(def c-leader-ship 31) (def c-ex-space 64) (def c-no-boundary 65)
+(def c-hskip 26) (def c-kern 29) (def c-leader-ship 31) (def c-ex-space 64) (def c-no-boundary 65)
 (def c-min-internal 68) (def c-char-given 68) (def c-max-non-prefixed 70)
-(def c-assign-int 73) (def c-def-code 85) (def c-set-font 87) (def c-def-font 88)
+(def c-assign-int 73) (def c-assign-dimen 74) (def c-assign-glue 75) (def c-def-code 85) (def c-set-font 87) (def c-def-font 88)
 (def c-begin-group 61) (def c-end-group 62) (def c-end-cs-name 67) (def c-register 89)
 (def c-max-internal 89) (def c-advance 90) (def c-multiply 91) (def c-divide 92)
 (def c-prefix 93) (def c-let 94) (def c-shorthand-def 95) (def c-def 97)
@@ -80,7 +80,13 @@
 (def t-expand 25)    ; the function that expands the token last read
 (def t-frozen-relax 26) ; a \relax no definition changes
 (def t-work 27)      ; commands and expansions since storage was last collected
-(def t-slots 28)
+(def t-dimens 28)    ; the dimension parameters, a cell each, in TeX's order
+(def t-glues 29)     ; the glue parameters
+(def t-dimen-regs 30) ; the \dimen registers
+(def t-skip-regs 31) ; the \skip registers
+(def t-radix 32)     ; 10 when the number last read was written in decimal digits
+(def t-mag-set 33)   ; the magnification once it has been used, else 0
+(def t-slots 34)
 
 (def tx (fn (_ t k) (obj-ref t (int+ k 1))))
 (def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
@@ -238,6 +244,53 @@
 (def cat-code (fn (_ t c) (cell-value (vref c (tx t t-cats)))))
 (def sf-code (fn (_ t c) (cell-value (vref c (tx t t-sfs)))))
 
+; The dimension parameters, in the order of tex.web 247, and the glue
+; parameters, in that of tex.web 224 (the three for math are not here).
+(def %dimen-names
+  (list "parindent" "mathsurround" "lineskiplimit" "hsize" "vsize" "maxdepth" "splitmaxdepth"
+        "boxmaxdepth" "hfuzz" "vfuzz" "delimitershortfall" "nulldelimiterspace" "scriptspace"
+        "predisplaysize" "displaywidth" "displayindent" "overfullrule" "hangindent" "hoffset"
+        "voffset" "emergencystretch"))
+(def %glue-names
+  (list "lineskip" "baselineskip" "parskip" "abovedisplayskip" "belowdisplayskip"
+        "abovedisplayshortskip" "belowdisplayshortskip" "leftskip" "rightskip" "topskip"
+        "splittopskip" "tabskip" "spaceskip" "xspaceskip" "parfillskip"))
+(def d-hfuzz 8) (def d-overfull-rule 16)
+(def g-space-skip 12) (def g-xspace-skip 13)
+
+; The value of dimension parameter N, and of glue parameter N.
+(def dimen-par (fn (_ t n) (cell-value (vref n (tx t t-dimens)))))
+(def glue-par (fn (_ t n) (cell-value (vref n (tx t t-glues)))))
+
+; The registers of kind KIND: 0 \count, 1 \dimen, 2 \skip.
+(def registers
+  (fn (_ t kind)
+    (tx t (match ((int= kind 0) t-counts) ((int= kind 1) t-dimen-regs) (#t t-skip-regs)))))
+
+; --- glue --------------------------------------------------------------------
+; Glue is a vector (WIDTH STRETCH SHRINK STRETCH-ORDER SHRINK-ORDER), the
+; orders 0 for a finite amount and 1, 2, 3 for fil, fill and filll.  One
+; is never changed once made.
+(def spec-make (fn (_ width stretch shrink stretch-order shrink-order)
+                 (Vector of width stretch shrink stretch-order shrink-order)))
+(def spec-width (fn (_ g) (vref 0 g)))
+(def spec-stretch (fn (_ g) (vref 1 g)))
+(def spec-shrink (fn (_ g) (vref 2 g)))
+(def spec-stretch-order (fn (_ g) (vref 3 g)))
+(def spec-shrink-order (fn (_ g) (vref 4 g)))
+(def spec-zero (spec-make 0 0 0 0 0))
+
+; The magnification is settled: once a true dimension or a page has used
+; it, it may not change (tex.web 288).
+(def prepare-mag!
+  (fn (_ t)
+    (def mag (int-par t i-mag))
+    (when (if (int< 0 (tx t t-mag-set)) (not (int= mag (tx t t-mag-set))) #f)
+      (tex-error t (Str8 append "Incompatible magnification (" (Str8 str mag) ");\n the previous value will be retained ("
+                                (Str8 str (tx t t-mag-set)) ")")))
+    (when (if (int< mag 1) #t (int< 32768 mag)) (tex-error t "Illegal magnification has been changed to 1000"))
+    (tx! t t-mag-set mag)))
+
 ; --- a run -------------------------------------------------------------------
 
 ; A run as IniTeX begins one (tex.web 222, 232, 240): every character an
@@ -273,6 +326,16 @@
     (tx! t t-font-glue (Dict make))
     (tx! t t-done #f)
     (tx! t t-work 0)
+    (def table
+      (fn (_ names cmd value)
+        (Vector from-list
+          (List map (fn (_ name) ((fn (_ c) (primitive! t name cmd c) c) (cell-make 1 0 value () -1))) names))))
+    (tx! t t-dimens (table %dimen-names c-assign-dimen 0))
+    (tx! t t-glues (table %glue-names c-assign-glue spec-zero))
+    (tx! t t-dimen-regs (Vector build 256 (fn (_ n) (cell-make 1 0 0 () -1))))
+    (tx! t t-skip-regs (Vector build 256 (fn (_ n) (cell-make 1 0 spec-zero () -1))))
+    (tx! t t-radix 0)
+    (tx! t t-mag-set 0)
     (tx! t t-counts (Vector build 256 (fn (_ n) (cell-make 1 0 0 () -1))))
     (tx! t t-frozen-relax (cell-make 1 c-relax 256 "relax" -1))
     (def field (fn (_ k) (if (null? date) 0 (Assoc get k date))))
@@ -302,6 +365,10 @@
   c-multiply c-divide c-prefix c-let c-shorthand-def c-def c-expand-after c-no-expand c-if-test
   c-fi-or-else c-cs-name c-convert c-the c-call c-out-param c-match c-end-match
   t-counts t-conds t-expand t-frozen-relax t-work tick! cs-token? tok=? tok<? i-global-defs
+  c-hskip c-kern c-assign-dimen c-assign-glue t-dimens t-glues t-dimen-regs t-skip-regs t-radix
+  t-mag-set d-hfuzz d-overfull-rule g-space-skip g-xspace-skip dimen-par glue-par registers
+  spec-make spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order spec-zero
+  prepare-mag!
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing
