@@ -1,0 +1,129 @@
+; # x-tex -- Knuth's TeX on x-lang
+;
+; ## lib/tex/cli.x -- the command line
+;
+; @author [Jon Ruttan](jonruttan@gmail.com)
+; @copyright 2026 Jon Ruttan
+; @license MIT No Attribution (MIT-0)
+;
+;   x -l tex -- FILE          FILE.tex set, and its pages written to FILE.dvi
+;
+; The run is IniTeX's: it starts with TeX's primitives and no format, as
+; `tex -ini` does.  The DVI file is written here, under the input's name,
+; when a page is shipped.  A font's metrics are looked for beside the
+; input, then here, then among those the bundle carries.
+
+(module tex/cli)
+
+(import x/sys/posix)
+(import x/sys/file)
+(import x/sys/opts)
+(import x/sys/date)
+(import x/sys/bundle)
+(import x/codec/bytes)
+(import tex/mouth line-source input-file! line-number)
+(import tex/build tex-new tex-run!)
+
+(def tex-version "0.1.0")
+
+(def tex-options
+  (Opts declare "x -l tex --" "[OPTIONS] FILE"
+    "Set FILE with TeX and write its pages to a DVI file of the same name here.\nFILE is given .tex when it has no ending.  The run starts with TeX's primitives and no format, as tex -ini does."
+    (list (Opts flag "-V" "--version" "Print the version and exit")
+          (Opts flag "-h" "--help" "Print this help and exit"))
+    (pair (lit help) #f)))
+
+(def %say (fn (_ fd text) (Sys fd-write fd text)))
+
+(def %file? (fn (_ path) (eq? (guard (e ()) (File type path)) (lit file))))
+
+; PATH's folder with its last solidus, "" for a bare name; its name less
+; the folder; and that less its ending.
+(def %folder
+  (fn (_ path)
+    ((fn (_ parts) (if (null? (rest parts)) "" (Str8 append (Str8 join "/" (List init parts)) "/")))
+     (Str8 split "/" path))))
+(def %leaf (fn (_ path) (List last (Str8 split "/" path))))
+(def %stem
+  (fn (_ leaf)
+    ((fn (_ parts) (if (null? (rest parts)) leaf (Str8 join "." (List init parts)))) (Str8 split "." leaf))))
+
+; The function that answers a font's TFM bytes from its name: the file
+; NAME.tfm in the first of FOLDERS that has it, or nil.
+(def tex-font-finder
+  (fn (_ folders)
+    (fn (_ name)
+      ((fn (self l)
+         (match ((null? l) ())
+                ((%file? (Str8 append (first l) name ".tfm")) (Bytes of-file (Str8 append (first l) name ".tfm")))
+                (#t (self (rest l)))))
+       folders))))
+
+; The folders a font is looked for in, for the input at PATH.
+(def %font-folders
+  (fn (_ path)
+    ((fn (_ root) (List append (list (%folder path) "") (if (null? root) () (list (Str8 append root "/resources/tfm/")))))
+     (guard (e ()) (Bundle root "tex")))))
+
+; The file at PATH set by a run that starts on DATE and finds fonts in
+; FOLDERS, its DVI bytes given to SINK a region at a time: #t when a page
+; was shipped.  An error is raised with the line it was met on.
+(def tex-file
+  (fn (_ path folders date sink)
+    (def fd (File open path (lit rdonly)))
+    (when (< fd 0) (Err raise (lit io) "I can't find file" path))
+    (def t (tex-new (tex-font-finder folders) date sink))
+    (input-file! t (line-source fd))
+    (def ended (guard (e (pair (lit failed) e)) (pair (lit ran) (tex-run! t))))
+    (File close fd)
+    (match ((eq? (first ended) (lit ran)) (rest ended))
+           ((Err err? (rest ended))
+             (Err raise (lit tex) (Str8 append "! " ((rest ended) msg) ".\nl." (Str8 str (line-number t))) path))
+           (#t (error (rest ended))))))
+
+; The DVI file TeX writes for the file at PATH on DATE, whole: a region,
+; or nil when no page was shipped.
+(def tex-dvi
+  (fn (_ path date)
+    (def w (Bytes writer))
+    (match ((tex-file path (%font-folders path) date (fn (_ r) (Bytes put w r))) (Bytes written w))
+           (#t ()))))
+
+; ARGS, the command line after the launcher's options: the exit status.
+(def tex-main
+  (fn (_ args)
+    (def opts (Opts parse tex-options args))
+    (def files (Opts operands opts))
+    (match
+      ((not (null? (Opts unknown opts)))
+        (do (%say 2 (Str8 append "x-tex: no such option: " (Opts unknown opts) "\n" (Opts usage tex-options))) 2))
+      ((Opts on? opts "-h") (do (%say 1 (Opts usage tex-options)) 0))
+      ((Opts on? opts "-V") (do (%say 1 (Str8 append "x-tex " tex-version "\n")) 0))
+      ((match ((null? files) #t) (#t (not (null? (rest files))))) (do (%say 2 (Opts usage tex-options)) 2))
+      (#t
+        ((fn (_ path)
+           (def out (Str8 append (%stem (%leaf path)) ".dvi"))
+           ; (FD . BYTES): the DVI file once it is open, and how much is in it.
+           (def file (pair -1 0))
+           (def sink
+             (fn (_ r)
+               (when (< (first file) 0)
+                 (do (%set-first! file (File open out (list (lit wronly) (lit creat) (lit trunc)) 420))
+                     (when (< (first file) 0) (Err raise (lit io) "I can't write on file" out))))
+               ((fn (_ own)
+                  (when (< (File write (first file) (first own) (Bytes length own)) (Bytes length own))
+                    (Err raise (lit io) "I can't write on file" out)))
+                (Bytes copy r))
+               (%set-rest! file (+ (rest file) (Bytes length r)))))
+           (guard (e (do (%say 2 (Str8 append (if (Err err? e) (e msg) "x-tex: the run failed") "\n")) 1))
+             ((fn (_ pages?)
+                (unless (< (first file) 0) (File close (first file)))
+                (%say 1 (if pages? (Str8 append "Output written on " out " (" (Str8 str (rest file)) " bytes).\n")
+                            "No pages of output.\n"))
+                0)
+              (tex-file path (%font-folders path) (Date local (Sys now)) sink))))
+         (if (if (%file? (first files)) #f (%file? (Str8 append (first files) ".tex")))
+             (Str8 append (first files) ".tex")
+             (first files)))))))
+
+(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-font-finder)
