@@ -265,7 +265,21 @@ was met on.
              (run "\\noindent")))
 ```
 ---
-    ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1" "! x-tex does not yet have \\vsplit.\nl.1" "! x-tex does not yet have paragraphs.\nl.1")
+    ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1" "! x-tex does not yet have \\vsplit.\nl.1" "! x-tex does not yet have the page builder.\nl.1")
+
+## paragraphs
+
+### glue that shrinks without limit, a discretionary that holds glue, lines counted below none, and words TeX would hyphenate
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 \\font\\rm=cmr10 \\rm " text) ()))))
+(write (list (run "\\vbox{\\rightskip=0pt minus 1fil A}")
+             (run "\\hbox{\\discretionary{\\hskip 1pt}{}{}}")
+             (run "\\prevgraf=-1")
+             (run "\\patterns{a1b}\\vbox{\\hsize=20pt \\pretolerance=-1 ab ab ab}")))
+```
+---
+    ("! Infinite glue shrinkage found in a paragraph.\nl.1" "! Improper discretionary list.\nl.1" "! Bad \\prevgraf (-1).\nl.1" "! x-tex does not yet have hyphenation.\nl.1")
 
 ## a string set
 

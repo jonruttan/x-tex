@@ -1,0 +1,16 @@
+\input plain
+\year=2026 \month=1 \day=1 \time=0
+\def\text{It was a bright cold day in spring, and the clocks were striking
+thirteen. A well-known man walked up the road---his chin tucked down to keep out
+the wind---and went in at the glass doors of a tall block of flats, though
+not fast enough to keep a swirl of {\it dust\/} from coming in with him.}
+\hyphenchar\tenrm=-1 \hyphenchar\tenit=-1 \hyphenchar\tenbf=-1
+\shipout\vbox{\hsize=4in \text\par\medskip\noindent\text\smallskip {\bf Bold} starts another.}
+\shipout\vbox{\hsize=3in \raggedright \text}
+\shipout\vbox{\hsize=4in \item{1.} \text \itemitem{(a)} \text \par\narrower \text}
+\shipout\vbox{\hsize=3in \parindent=0pt \obeylines First line
+  second line\hfill right
+  \centerline{centred}
+  \line{left\hfil right}}
+\shipout\vbox{\hsize=4in \hang\text\par\textindent{*}\text\footline={}\par\noindent\llap{out}\text\break\null\hfill end}
+\end

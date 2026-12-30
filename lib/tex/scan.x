@@ -20,9 +20,9 @@
   spec-stretch spec-shrink spec-stretch-order spec-shrink-order spec-zero prepare-mag!
   c-toks-register c-assign-toks t-naming c-set-aux c-set-box-dimen t-boxes c-math-given
   c-last-item c-assign-mu-glue c-assign-font-dimen c-assign-font-int c-def-family t-fams
-  t-font-ids t-font-ints code-of t-last-badness t-fonts t-font-count t-cur-font t-cmd t-chr t-cs
-  t-tok t-align t-nest t-font-glue tx tx! cell-value cell-name cell-code tex-error tex-missing
-  i-mag i-escape-char int-par)
+  t-font-ids t-font-ints code-of t-last-badness c-set-prev-graf c-set-shape t-par-shape t-fonts
+  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-align t-nest t-font-glue tx tx! cell-value
+  cell-name cell-code tex-error tex-missing i-mag i-escape-char int-par)
 (import tex/arith xn-over-d round-decimals nx-plus-y)
 (import tex/tfm tfm-params tfm-params!)
 (import tex/box node-kind n-glue n-kern n-penalty)
@@ -200,6 +200,14 @@
                   (tex-error t (if vertical? "Improper \\prevdepth" "Improper \\spacefactor")))
                 (pair (if vertical? 1 0) (vref 2 frame)))
               (first (tx t t-nest)) (int= (tx t t-chr) 1)))
+           ; \prevgraf, of the vertical list the paragraph is in, and
+           ; \parshape, the number of lines it shapes (tex.web 422, 423).
+           ((int= cmd c-set-prev-graf)
+             (pair 0 (vref 3 ((fn (self l) (if ((fn (_ m) (if (int= m 1) #t (int= m -1))) (vref 0 (first l))) (first l)
+                                               (self (rest l))))
+                              (tx t t-nest)))))
+           ((int= cmd c-set-shape)
+             (pair 0 ((fn (self l k) (if (null? l) k (self (rest l) (int+ k 1)))) (cell-value (tx t t-par-shape)) 0)))
            ((int= cmd c-register)
              ((fn (_ kind) (pair kind (cell-value (vref (scan-eight-bit-int t) (registers t kind))))) (tx t t-chr)))
            ((int= cmd c-def-code)

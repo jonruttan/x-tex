@@ -39,6 +39,7 @@
 (def c-vrule 35) (def c-hrule 36) (def c-set-aux 79) (def c-set-box-dimen 83) (def c-set-box 98)
 (def c-remove-item 25) (def c-ignore-spaces 39) (def c-after-assignment 40) (def c-after-group 41)
 (def c-penalty 42) (def c-start-par 43)
+(def c-discretionary 47) (def c-set-prev-graf 81) (def c-set-shape 84)
 (def c-ital-corr 44) (def c-case-shift 57) (def c-message 58) (def c-extension 59)
 (def c-math-given 69) (def c-last-item 70) (def c-assign-mu-glue 76) (def c-assign-font-dimen 77)
 (def c-assign-font-int 78) (def c-def-family 86) (def c-hyph-data 99)
@@ -111,7 +112,8 @@
 (def t-after-group 48) ; the tokens of \aftergroup a group's end has let go, first said first
 (def t-hyph 49)      ; (PATTERNS . EXCEPTIONS) as read, most recent first, each a string of words
 (def t-last-badness 50) ; how bad the glue of the box last made was
-(def t-slots 51)
+(def t-par-shape 51) ; the cell of \parshape: nil, or a list of (INDENT . WIDTH), a line each
+(def t-slots 52)
 
 (def tx (fn (_ t k) (obj-ref t (int+ k 1))))
 (def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
@@ -278,6 +280,10 @@
 (def i-escape-char 45)
 (def i-end-line-char 48) (def i-default-hyphen-char 46) (def i-default-skew-char 47)
 (def i-hbadness 26) (def i-vbadness 27) (def i-new-line-char 49)
+(def i-pretolerance 0) (def i-line-penalty 2) (def i-hyphen-penalty 3) (def i-ex-hyphen-penalty 4)
+(def i-club-penalty 5) (def i-widow-penalty 6) (def i-broken-penalty 8) (def i-inter-line-penalty 13)
+(def i-double-hyphen-demerits 14) (def i-final-hyphen-demerits 15) (def i-adj-demerits 16)
+(def i-looseness 19) (def i-left-hyphen-min 51) (def i-right-hyphen-min 52)
 
 ; The value of integer parameter N.
 (def int-par (fn (_ t n) (cell-value (vref n (tx t t-ints)))))
@@ -298,6 +304,8 @@
         "abovedisplayshortskip" "belowdisplayshortskip" "leftskip" "rightskip" "topskip"
         "splittopskip" "tabskip" "spaceskip" "xspaceskip" "parfillskip"))
 (def d-hfuzz 8) (def d-overfull-rule 16) (def d-par-indent 0)
+(def d-hsize 3) (def d-hang-indent 17) (def d-emergency-stretch 20)
+(def g-par-skip 2) (def g-left-skip 7) (def g-right-skip 8) (def g-par-fill-skip 14)
 (def d-line-skip-limit 2) (def d-box-max-depth 7) (def d-h-offset 18) (def d-v-offset 19)
 (def g-line-skip 0) (def g-baseline-skip 1)
 (def g-space-skip 12) (def g-xspace-skip 13)
@@ -327,7 +335,7 @@
 (def %toks-names
   (list "output" "everypar" "everymath" "everydisplay" "everyhbox" "everyvbox" "everyjob" "everycr"
         "errhelp"))
-(def k-output 0) (def k-every-hbox 4) (def k-every-vbox 5)
+(def k-output 0) (def k-every-hbox 4) (def k-every-vbox 5) (def k-every-par 1)
 
 ; The cell of token list parameter N; its value is a list of tokens.
 (def toks-cell (fn (_ t n) (vref n (tx t t-toks))))
@@ -427,6 +435,7 @@
     (tx! t t-terminal terminal)
     (tx! t t-hyph (pair () ()))
     (tx! t t-last-badness 0)
+    (tx! t t-par-shape (cell-make 1 0 () () -1))
     (tx! t t-radix 0)
     (tx! t t-mag-set 0)
     (tx! t t-toks (table %toks-names c-assign-toks ()))
@@ -477,6 +486,11 @@
   c-hyph-data t-codes t-fams t-font-ids t-font-ints t-mu-glues t-mu-regs t-terminal code-table code-of
   i-default-hyphen-char i-default-skew-char c-after-assignment c-after-group t-after-token
   t-after-group t-hyph t-last-badness i-hbadness i-vbadness i-new-line-char d-par-indent group-after!
+  c-discretionary c-set-prev-graf c-set-shape t-par-shape i-pretolerance i-line-penalty
+  i-hyphen-penalty i-ex-hyphen-penalty i-club-penalty i-widow-penalty i-broken-penalty
+  i-inter-line-penalty i-double-hyphen-demerits i-final-hyphen-demerits i-adj-demerits i-looseness
+  i-left-hyphen-min i-right-hyphen-min d-hsize d-hang-indent d-emergency-stretch g-par-skip
+  g-left-skip g-right-skip g-par-fill-skip k-every-par
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing

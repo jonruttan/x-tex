@@ -1,0 +1,30 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=2026 \month=1 \day=1 \time=0
+\font\rm=cmr10 \rm
+\baselineskip=12pt \parindent=20pt \hsize=200pt \tolerance=200
+\parfillskip=0pt plus 1fil
+\def\plain{It was a bright cold day in spring, and the clocks were striking
+thirteen. A man walked up the road with his chin tucked down to keep out
+the wind, and went in at the glass doors of a tall block of flats, though
+not fast enough to keep a swirl of dust from coming in with him.}
+\shipout\vbox{\plain}
+\shipout\vbox{\noindent\plain\par\plain}
+\shipout\vbox{\hsize=120pt \pretolerance=-1 \tolerance=10000 \plain}
+\font\it=cmti10
+\def\text{It was a bright cold day in spring, and the clocks were striking
+thir\-teen. A well-known man walked up the road---his chin tucked down to keep out
+the wind---and went in at the glass doors of a tall block of flats, though
+not fast e\discretionary{n-}{o}{no}ugh to keep a swirl of {\it dust\/} from coming in with him.}
+\shipout\vbox{\hsize=150pt \text}
+\shipout\vbox{\hangindent=30pt \hangafter=2 \text\par \hangindent=-30pt \hangafter=-2 \text}
+\shipout\vbox{\parshape=3 10pt 100pt 20pt 150pt 0pt 180pt \text \par\count1=\parshape \hbox{\number\count1}}
+\shipout\vbox{\looseness=1 \text\par\looseness=-1 \text\par\count1=\prevgraf \hbox{\number\count1}}
+\shipout\vbox{\leftskip=10pt plus 5pt \rightskip=0pt plus 30pt \text}
+\shipout\vbox{\hsize=90pt \tolerance=100 \emergencystretch=20pt \text}
+\shipout\vbox{\hsize=90pt \tolerance=100 \text}
+\shipout\vbox{\parskip=5pt plus 1pt \everypar={[\kern 2pt]}\text\par A\penalty-10000 B\penalty-10000
+  C\kern 3pt D \kern 5pt E\hfil\penalty-10000\hskip 10pt F\vskip 3pt G\hrule H\par\par\noindent\par I}
+\shipout\vbox{\prevgraf=3 \hangindent=20pt \hangafter=4 \text \setbox1\lastbox \unskip\unpenalty \box1}
+\shipout\vbox{\hsize=60pt \pretolerance=10000 \hbox{A}\unhbox2 x\vrule\ \char`y\indent z -- - \-\par
+  \setbox3\hbox{from a box} \unhcopy3\ and on \penalty10000\ more \penalty-20000 last}
+\end

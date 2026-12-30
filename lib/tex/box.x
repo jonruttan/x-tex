@@ -11,7 +11,10 @@
 ;
 ;   (16 FONT CHAR)                       a character
 ;   (6 FONT CHAR CHARS)                  a ligature and the characters it is of
-;   (11 WIDTH SUBTYPE)                   a kern
+;   (11 WIDTH SUBTYPE)                   a kern, SUBTYPE 1 when it was asked
+;                                        for and 0 when a font made it
+;   (7 PRE POST REPLACE)                 a discretionary, three lists
+;   (12 PENALTY)                         a penalty
 ;   (10 SPEC SUBTYPE)                    glue, SPEC (WIDTH STRETCH SHRINK
 ;                                        STRETCH-ORDER SHRINK-ORDER)
 ;   (0 WIDTH DEPTH HEIGHT SHIFT LIST SIGN ORDER RATIO)
@@ -34,7 +37,7 @@
 (import x/core/doors int+ int- int* int/ int% int< int= int&)
 
 (def n-hlist 0) (def n-vlist 1) (def n-rule 2) (def n-ligature 6) (def n-glue 10) (def n-kern 11)
-(def n-char 16) (def n-penalty 12)
+(def n-char 16) (def n-penalty 12) (def n-disc 7) (def n-math 9)
 
 ; A rule's dimension left to run: it takes the size of the box the rule
 ; is in (tex.web 138).
@@ -44,6 +47,12 @@
 (def char-node (fn (_ font c) (Vector of n-char font c)))
 (def ligature-node (fn (_ font c chars) (Vector of n-ligature font c chars)))
 (def kern-node (fn (_ width) (Vector of n-kern width 0)))
+; A kern that was asked for, by \kern or \/, and not made by a font: a
+; line can break at one that glue follows.
+(def explicit-kern-node (fn (_ width) (Vector of n-kern width 1)))
+; A place a word may be broken: the nodes PRE end the line when it is,
+; POST start the next, and REPLACE stand there when it is not.
+(def disc-node (fn (_ pre post replace) (Vector of n-disc pre post replace)))
 (def glue-spec (fn (_ width stretch shrink) (Vector of width stretch shrink 0 0)))
 (def glue-node (fn (_ spec) (Vector of n-glue spec 0)))
 ; A rule has a box's first slots, so its size is read as a box's is.
@@ -77,7 +86,7 @@
 
 ; How bad it is to stretch or shrink glue that has S of give by T: about
 ; 100 (T/S)^3, and 10000 past any sense (tex.web 108).
-(def %badness
+(def badness
   (fn (_ t s)
     (match ((int= t 0) 0)
            ((int< s 1) 10000)
@@ -104,7 +113,7 @@
       ((int= x 0) (list 0 0 real-zero #f))
       ((int< 0 x)
         ((fn (_ o)
-           (when (if (int< bad 10000) (finite? o) #f) (tx! t t-last-badness (%badness x (vref 0 stretch))))
+           (when (if (int< bad 10000) (finite? o) #f) (tx! t t-last-badness (badness x (vref 0 stretch))))
            (if (int= 0 (vref o stretch)) (list 0 o real-zero #f) (list 1 o (real-ratio x (vref o stretch)) #f)))
          (%highest stretch)))
       (#t
@@ -118,7 +127,7 @@
                      #f)
                  #f))
            (match (over? (tx! t t-last-badness 1000000))
-                  ((finite? o) (tx! t t-last-badness (%badness (int- 0 x) (vref 0 shrink)))))
+                  ((finite? o) (tx! t t-last-badness (badness (int- 0 x) (vref 0 shrink)))))
            (match ((int= 0 (vref o shrink)) (list 0 o real-zero rule?))
                   (over? (list 2 o real-one rule?))
                   (#t (list 2 o (real-ratio (int- 0 x) (vref o shrink)) #f))))
@@ -166,6 +175,9 @@
                              (if (int< d (int+ (box-depth n) s)) (int+ (box-depth n) s) d)))
                      (%shift n)))
                   ((int= kind n-penalty) (self (rest l) w h d))
+                  ; A word not broken at a discretionary has what stands
+                  ; there when it is whole.
+                  ((int= kind n-disc) (self (List append (vref 3 n) (rest l)) w h d))
                   (#t (tex-missing t "every kind of node in a horizontal box"))))
               (first l)))))
        nodes 0 0 0))
@@ -296,6 +308,7 @@
                        (dvi-place d)))
                     (self (rest l) (int+ at (box-width n)) given total)))
               ((int= kind n-penalty) (self (rest l) at given total))
+              ((int= kind n-disc) (self (List append (vref 3 n) (rest l)) at given total))
               (#t (tex-missing t "every kind of node on a page"))))
           (first l))))
      (box-list box) h 0 0)
@@ -375,4 +388,4 @@
 
 (provide tex/box n-hlist n-vlist n-rule n-ligature n-glue n-kern n-char node-kind char-node ligature-node
          kern-node glue-spec glue-node rule-node rule-running box-width box-depth box-height box-shift n-penalty penalty-node null-box
-         box-list box-copy box-vtop! hpack vpack ship-out)
+         box-list box-copy box-vtop! hpack vpack ship-out n-disc n-math explicit-kern-node disc-node badness)
