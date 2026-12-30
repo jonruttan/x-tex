@@ -269,17 +269,19 @@ was met on.
 
 ## paragraphs
 
-### glue that shrinks without limit, a discretionary that holds glue, lines counted below none, and words TeX would hyphenate
+### glue that shrinks without limit, a discretionary that holds glue, lines counted below none, a pattern given twice, patterns after a paragraph is hyphenated, and a language that changes in a paragraph
 
 ```tex
 (def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 \\font\\rm=cmr10 \\rm " text) ()))))
 (write (list (run "\\vbox{\\rightskip=0pt minus 1fil A}")
              (run "\\hbox{\\discretionary{\\hskip 1pt}{}{}}")
              (run "\\prevgraf=-1")
-             (run "\\patterns{a1b}\\vbox{\\hsize=20pt \\pretolerance=-1 ab ab ab}")))
+             (run "\\patterns{a1b a1b}")
+             (run "\\patterns{a1b}\\setbox0\\vbox{\\hsize=20pt \\pretolerance=-1 ab ab ab}\\patterns{b1a}")
+             (run "\\vbox{a\\language=1 b}")))
 ```
 ---
-    ("! Infinite glue shrinkage found in a paragraph.\nl.1" "! Improper discretionary list.\nl.1" "! Bad \\prevgraf (-1).\nl.1" "! x-tex does not yet have hyphenation.\nl.1")
+    ("! Infinite glue shrinkage found in a paragraph.\nl.1" "! Improper discretionary list.\nl.1" "! Bad \\prevgraf (-1).\nl.1" "! Duplicate pattern.\nl.1" "! Too late for \\patterns.\nl.1" "! x-tex does not yet have a change of \\language inside a paragraph.\nl.1")
 
 ## a string set
 

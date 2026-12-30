@@ -25,20 +25,20 @@
 ; of infinity, and the shrink.
 ;
 ; A paragraph is tried without hyphenation, with \pretolerance; then with
-; \tolerance; then with \emergencystretch.  TeX hyphenates in the second
-; try, and x-tex does not yet: where there are patterns or exceptions and a
-; font to hyphenate in, the second try stops the run.
+; \tolerance; then with \emergencystretch.  Before the second try its
+; words are hyphenated, which tex/hyph does: TeX hyphenates each word as
+; the try reaches it, and the paragraph that comes of it is the same.
 (module tex/par)
 
 (import tex/vec vref vset!)
 (import tex/state
   dimen-par glue-par spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order
-  t-font-ints t-hyph t-par-shape i-pretolerance i-line-penalty i-hyphen-penalty
-  i-ex-hyphen-penalty i-club-penalty i-broken-penalty i-inter-line-penalty
-  i-double-hyphen-demerits i-final-hyphen-demerits i-adj-demerits i-looseness d-hsize
-  d-hang-indent d-emergency-stretch g-left-skip g-right-skip g-par-fill-skip t-fonts tx
-  cell-value tex-error tex-missing i-tolerance i-hang-after int-par)
+  t-par-shape i-pretolerance i-line-penalty i-hyphen-penalty i-ex-hyphen-penalty i-club-penalty
+  i-broken-penalty i-inter-line-penalty i-double-hyphen-demerits i-final-hyphen-demerits
+  i-adj-demerits i-looseness d-hsize d-hang-indent d-emergency-stretch g-left-skip g-right-skip
+  g-par-fill-skip t-fonts tx cell-value tex-error i-tolerance i-hang-after int-par)
 (import tex/tfm tfm-width)
+(import tex/hyph hyphenate)
 (import tex/box n-rule n-ligature n-glue n-kern n-char n-penalty n-disc n-math node-kind glue-node
         penalty-node disc-node badness hpack)
 (import x/core/doors int+ int- int* int< int=)
@@ -94,20 +94,11 @@
       ((int< after 0) (pair (%abs after) (fn (_ l) (if (int< (%abs after) l) plain hung))))
       (#t (pair after (fn (_ l) (if (int< after l) hung plain)))))))
 
-; The paragraph whose nodes are RECENT, most recent first and not empty,
-; is broken into lines.  Each line is given to LINE! as its box, and the
-; penalty that follows it, 0 for none; WIDOW is the penalty added before
-; the paragraph's last line, and PREV-GRAF the lines before its first.
-; The answer is the number of the paragraph's last line.
-(def line-break
-  (fn (_ t recent widow prev-graf line!)
-    ; The list ends with glue no line breaks at and \parfillskip: glue at
-    ; the end of the paragraph is left out (tex.web 816).
-    (def all
-      (List reverse
-        (pair (glue-node (glue-par t g-par-fill-skip))
-              (pair (penalty-node 10000)
-                    (if (int= (node-kind (first recent)) n-glue) (rest recent) recent)))))
+; The paragraph whose nodes are ALL, first node first, is broken into
+; lines, as line-break says.  HYPHENATED? when its words have been
+; hyphenated: the tries then begin with the second.
+(def %lines
+  (fn (again t all widow prev-graf hyph line! hyphenated?)
     (def n ((fn (self l k) (if (null? l) k (self (rest l) (int+ k 1)))) all 0))
     (def v (Vector make n ()))
     ((fn (self l k) (unless (null? l) (do (vset! k (first l) v) (self (rest l) (int+ k 1))))) all 0)
@@ -339,34 +330,33 @@
                            (#t (self (rest l) best))))
                   (rest (vref 0 active)) (first (vref 0 active)))))))
 
-    ; TeX would hyphenate now.
-    (def hyphenation!
-      (fn (_)
-        (unless (if (null? (first (tx t t-hyph))) (null? (rest (tx t t-hyph))) #f)
-          ((fn (self l)
-             (unless (null? l)
-               (do ((fn (_ kind)
-                      (when (if (int= kind n-char) #t (int= kind n-ligature))
-                        ((fn (_ c) (when (if (int< c 0) #f (int< c 256)) (tex-missing t "hyphenation")))
-                         (vref 0 ((tx t t-font-ints) get (vref 1 (first l)))))))
-                    (node-kind (first l)))
-                   (self (rest l)))))
-           all))))
     (def tolerance (int-par t i-tolerance))
     (def emergency (dimen-par t d-emergency-stretch))
+    ; The first try is left out when \pretolerance is negative.
+    (def first? (if hyphenated? #f (not (int< (int-par t i-pretolerance) 0))))
+    ; The break that ends the paragraph best, or nil when the second try
+    ; is due and the words are not yet hyphenated.
     (def best
       ((fn (self threshold second? final?)
-         (when second? (hyphenation!))
-         ((fn (_ best)
-            (match ((not (null? best)) best)
-                   ((not second?) (self tolerance #t (not (int< 0 emergency))))
-                   (#t (do (vset! 1 (int+ (vref 1 background) emergency) background) (self threshold #t #t)))))
-          (pass (if (int< 10000 threshold) 10000 threshold) final?)))
-       (if (int< (int-par t i-pretolerance) 0) tolerance (int-par t i-pretolerance))
-       (int< (int-par t i-pretolerance) 0)
-       (if (int< (int-par t i-pretolerance) 0) (not (int< 0 emergency)) #f)))
+         (if (if second? (not hyphenated?) #f) ()
+             ((fn (_ best)
+                (match ((not (null? best)) best)
+                       ((not second?) (self tolerance #t (not (int< 0 emergency))))
+                       (#t (do (vset! 1 (int+ (vref 1 background) emergency) background) (self threshold #t #t)))))
+              (pass (if (int< 10000 threshold) 10000 threshold) final?))))
+       (if first? (int-par t i-pretolerance) tolerance)
+       (not first?)
+       (if first? #f (not (int< 0 emergency)))))
+    (if (null? best)
+        (again t (hyphenate t all (first hyph) (first (rest hyph)) (first (rest (rest hyph))))
+               widow prev-graf hyph line! #t)
+        (%break t v n best widow prev-graf line! left right line-shape))))
 
-    ; --- the lines made (tex.web 877-890) ---
+; The lines of a paragraph whose N nodes are V, when BEST is the break
+; that ends it (tex.web 877-890).  LEFT and RIGHT are \leftskip and
+; \rightskip, and LINE-SHAPE gives a line's (INDENT . WIDTH).
+(def %break
+  (fn (_ t v n best widow prev-graf line! left right line-shape)
     (def best-line (vref 2 best))
     (def right-glue (fn (_) (glue-node right)))
     ; Nodes FROM up to TO of the paragraph, ahead of TAIL.
@@ -414,5 +404,22 @@
      ((fn (self p l) (if (null? p) l (self (rest p) (pair (first p) l)))) (vref 4 best) ())
      0 () (int+ prev-graf 1))
     (int- best-line 1)))
+
+; The paragraph whose nodes are RECENT, most recent first and not empty,
+; is broken into lines.  Each line is given to LINE! as its box, and the
+; penalty that follows it, 0 for none; WIDOW is the penalty added before
+; the paragraph's last line, and PREV-GRAF the lines before its first.
+; HYPH is what the paragraph is hyphenated by, (LANGUAGE LEFT RIGHT).
+; The answer is the number of the paragraph's last line.
+(def line-break
+  (fn (_ t recent widow prev-graf hyph line!)
+    ; The list ends with glue no line breaks at and \parfillskip: glue at
+    ; the end of the paragraph is left out (tex.web 816).
+    (%lines t
+      (List reverse
+        (pair (glue-node (glue-par t g-par-fill-skip))
+              (pair (penalty-node 10000)
+                    (if (int= (node-kind (first recent)) n-glue) (rest recent) recent))))
+      widow prev-graf hyph line! #f)))
 
 (provide tex/par line-break)

@@ -1,0 +1,23 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=2026 \month=12 \day=30 \time=0
+\font\rm=cmr10 \font\it=cmti10 \rm
+\tolerance=10000 \hyphenpenalty=-100 \parindent=10pt \baselineskip=12pt
+\parfillskip=0pt plus 1fil \lefthyphenmin=2 \righthyphenmin=3
+\lccode`\a=`\a \lccode`\b=`\b \lccode`\c=`\c \lccode`\d=`\d \lccode`\e=`\e
+\lccode`\f=`\f \lccode`\i=`\i \lccode`\l=`\l \lccode`\o=`\o \lccode`\v=`\v
+\lccode`\A=`\a \lccode`\B=`\b \lccode`\'=`\'
+\patterns{a1b 1c a2bb .d2 e1f f1f f1i f1l o1v 1a. 4e. b1a 'a1}
+\language=2
+\patterns{1a 1e 1o i1 2f.}
+\hyphenation{ba-b-a ab-ba-ca c}
+\language=0
+\chardef\e=`\e
+\hyphenation{d\e-\char`\f-\e-a-d ---ob-a}
+\hyphenation{o-ba}
+\def\body{abab cabba dab effa baffi offlab ovove bova decaf abba, (abba) Abab baba
+abbaca abab; oboe eff deaf defead oba b'ab 'abba ab'ab\/ feed}
+\shipout\vbox{\hsize=40pt \body\par \language=2 \body\par \language=5 \body\par
+  \language=300 \uchyph=0 \body\par \it\body\par \language=2 \righthyphenmin=1 \lefthyphenmin=70 \body\par}
+\shipout\vbox{\hsize=25pt \body\par \language=2 \body\par
+  \language=0 \lefthyphenmin=1 \righthyphenmin=1 \noindent\lefthyphenmin=5 \righthyphenmin=5 \body\par}
+\end

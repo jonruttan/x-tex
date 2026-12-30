@@ -5,6 +5,8 @@ Knuth's TeX, written in [x-lang](https://github.com/jonruttan/x-lang).
     x -l tex -- FILE
 
 sets `FILE.tex` and writes its pages to `FILE.dvi` in the current directory.
+It needs x-lang and [x-lib-hyphen](https://github.com/jonruttan/x-lib-hyphen)
+at the releases `bundle.xon` declares.
 
 The aim is TeX itself: the language of *The TeXbook*, the algorithms of
 `tex.web`, and a DVI file that is byte for byte the one Knuth's program
@@ -17,7 +19,7 @@ spec passes when x-tex makes the same bytes.
 A run starts as IniTeX does, with the primitives and no format. `\input
 plain` then reads Knuth's `plain.tex`, and the file can be written in plain
 TeX so long as it stays inside boxes. Text in a `\vbox` is set in
-paragraphs, broken into lines as TeX breaks them. Nothing yet builds a
+paragraphs, hyphenated and broken into lines as TeX does both. Nothing yet builds a
 page, so each page is a box given to `\shipout`.
 
 | Part | Module | State |
@@ -31,20 +33,20 @@ page, so each page is a box given to `\shipout`.
 | TeX's arithmetic | `tex/arith` | scaled multiplication and division, and the glue ratio, a double worked in whole numbers |
 | Boxes | `tex/box` | `\hbox`, `\vbox` and `\vtop`, `to` a size and `spread` by one with their glue set and its badness, rules, the rule that marks a box too full, penalties, `\shipout` with `\hoffset` and `\voffset` |
 | Paragraphs | `tex/par` | TeX's line breaker: the breaks with the fewest demerits over the whole paragraph, tried with `\pretolerance`, `\tolerance` and `\emergencystretch`; `\hsize`, `\leftskip`, `\rightskip`, `\parfillskip`, `\hangindent` and `\hangafter`, `\parshape`, `\looseness`, the penalties and demerits, breaks at glue, kerns, penalties, hyphens, `\-` and `\discretionary` |
+| Hyphenation | `tex/hyph` | the words of a paragraph found and hyphenated before the line breaker's second try, by the patterns and exceptions of the paragraph's `\language`, which the library [x-lib-hyphen](https://github.com/jonruttan/x-lib-hyphen) keeps; `\lccode`, `\uchyph`, `\lefthyphenmin`, `\righthyphenmin`, `\hyphenchar`; each word made again with its ligatures and kerns on both sides of every break |
 | The commands | `tex/build` | characters, spaces, `\spaceskip`, `\/`, `\kern`, `\hskip`, `\vskip`, `\hfil`, `\vfil` and their kin, `\penalty`, `\unskip`, `\unkern`, `\unpenalty`, `\hrule`, `\vrule`, the glue between the boxes of a vertical list, `\setbox`, `\box`, `\copy`, `\lastbox`, `\wd`, `\ht`, `\dp`, `\raise`, `\lower`, `\moveleft`, `\moveright`, `\unhbox`, `\unvbox` and their copies, paragraphs begun and ended in a vertical box, `\par`, `\indent`, `\noindent`, `\parindent`, `\parskip`, `\everypar`, `\-`, `\discretionary`, `\parshape`, `\prevgraf`, `\prevdepth`, `\spacefactor`, groups, `\def` and its kin, `\let`, `\futurelet`, `\afterassignment`, `\chardef`, `\mathchardef`, `\countdef`, `\dimendef`, `\skipdef`, `\muskipdef`, `\toksdef`, `\everyhbox`, `\everyvbox`, `\advance`, `\multiply`, `\divide`, `\uppercase`, `\lowercase`, `\ignorespaces`, `\font` with `at` and `scaled`, `\textfont` and its kin, `\char`, `\message`, `\errmessage`, `\immediate\write`, `\patterns`, `\hyphenation`, `\end` |
 
-Not yet: hyphenation, the page builder, leaders, `\vsplit`, math,
+Not yet: the page builder, leaders, `\vsplit`, math, a `\language` that
+changes inside a paragraph, a font's boundary character,
 alignments, `\accent`, marks, insertions, `\vadjust`, `\meaning`,
 `\jobname`, `\read`, `\openout`, `\closeout`, `\special`, a `\write` that
 waits for its page, the log file, error recovery, and `\dump`. A run that
 meets what is not here stops and says which.
 
-TeX hyphenates when a paragraph cannot be set within `\pretolerance`.
-`\patterns` and `\hyphenation` are read and kept, and x-tex does not yet
-hyphenate: a paragraph that comes to that, with patterns loaded and a font
-whose `\hyphenchar` is a character, stops the run. `\hyphenchar\font=-1`
-tells TeX and x-tex alike not to hyphenate in a font. Text on the page
-itself, outside any box, waits for the page builder.
+TeX hyphenates when a paragraph cannot be set within `\pretolerance`, and
+so does x-tex. `\patterns` are taken until the first paragraph is
+hyphenated, as IniTeX takes them. Text on the page itself, outside any
+box, waits for the page builder.
 
 A run stops at its first error, with TeX's message for it and the line.
 
@@ -76,6 +78,9 @@ fonts `plain.tex` loads.
 ## Tests
 
     make check
+
+The suite needs x-lib-hyphen where the bundle kit looks: beside this
+checkout, or under `X_BUNDLE_DIR`.
 
 `tests/fixtures/mk.sh` remakes the DVI files the suite compares against. It
 needs a TeX installation and is run by hand; the suite needs none. A fixture

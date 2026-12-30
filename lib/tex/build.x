@@ -39,13 +39,13 @@
   c-penalty c-start-par c-ital-corr c-case-shift c-message c-extension c-math-given c-last-item
   c-assign-mu-glue c-assign-font-dimen c-assign-font-int c-def-family c-hyph-data t-fams
   t-font-ids t-font-ints t-terminal code-table code-of i-default-hyphen-char i-default-skew-char
-  c-after-assignment c-after-group t-after-token t-after-group t-hyph i-new-line-char
-  d-par-indent group-after! c-discretionary c-set-prev-graf c-set-shape t-par-shape
-  i-widow-penalty i-looseness d-hang-indent g-par-skip k-every-par t-ints t-null-cs t-fonts
-  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par
-  t-done tx tx! cell-make cell-cmd cell-value cell-name cell-code tex-error tex-missing
-  group-begin! group-code group-end! define! define-global! cs-cell active-cell primitive! i-mag
-  i-hang-after int-par sf-code tex-make)
+  c-after-assignment c-after-group t-after-token t-after-group i-new-line-char d-par-indent
+  group-after! c-discretionary c-set-prev-graf c-set-shape t-par-shape i-widow-penalty
+  i-looseness i-left-hyphen-min i-right-hyphen-min d-hang-indent g-par-skip k-every-par t-ints
+  t-null-cs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font
+  t-font-glue t-par t-done tx tx! cell-make cell-cmd cell-value cell-name cell-code tex-error
+  tex-missing group-begin! group-code group-end! define! define-global! cs-cell active-cell
+  primitive! i-mag i-hang-after int-par sf-code tex-make)
 (import tex/mouth get-next back-input! back-token! back-list!)
 (import x/codec/bytes)
 (import tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
@@ -58,6 +58,7 @@
         glue-spec glue-node rule-node rule-running penalty-node null-box
         box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node)
 (import tex/par line-break)
+(import tex/hyph hyph-ready? hyph-language hyph-pattern! hyph-exception!)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-len str-byte-ref str-byte-sub char->int obj-same?)
 
 (def %vmode 1)
@@ -90,7 +91,9 @@
 ; A list being built is (MODE NODES AUX PREV-GRAF), its nodes most recent
 ; first.  A vertical list keeps the depth of its last box where a
 ; horizontal one keeps its space factor, and the lines of the paragraph
-; last broken into it.
+; last broken into it where a paragraph keeps what it is hyphenated by,
+; (LANGUAGE LEFT RIGHT): its language and the fewest letters before and
+; after a break, as they were when it began (tex.web 1091).
 (def %prev-depth (fn (_ t) (vref 2 (%frame t))))
 (def %prev-depth! (fn (_ t d) (vset! 2 d (%frame t))))
 
@@ -150,6 +153,11 @@
                   ((int= cmd c-char-num) (scan-char-num t))
                   (#t ())))
          (tx t t-cmd))))
+    ; A paragraph whose language changes part way has a node that says so
+    ; (tex.web 1376).
+    (when (int< 0 (%mode t))
+      (unless (int= (hyph-language t) (first (vref 3 (%frame t))))
+        (tex-missing t "a change of \\language inside a paragraph")))
     (%adjust-space-factor! t c)
     ((fn (self left)
        ((fn (_ r)
@@ -360,7 +368,10 @@
     (vset! 3 0 f)
     (unless (null? (vref 1 f)) (%append! t (glue-node (glue-par t g-par-skip))))
     (tx! t t-nest
-      (pair (Vector of %hmode (if indent? (list (null-box (dimen-par t d-par-indent))) ()) 1000 0) (tx t t-nest)))
+      (pair (Vector of %hmode (if indent? (list (null-box (dimen-par t d-par-indent))) ()) 1000
+                       ((fn (_ least) (list (hyph-language t) (least i-left-hyphen-min) (least i-right-hyphen-min)))
+                        (fn (_ i) ((fn (_ n) (match ((int< n 1) 1) ((int< 63 n) 63) (#t n))) (int-par t i)))))
+            (tx t t-nest)))
     ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-par)))))
 
 ; What belongs in a paragraph was met in a vertical list: a paragraph
@@ -373,19 +384,19 @@
 (def %end-graf!
   (fn (_ t)
     (when (int= (%mode t) %hmode)
-      ((fn (_ recent)
+      ((fn (_ recent hyph)
          (tx! t t-nest (rest (tx t t-nest)))
          (unless (null? recent)
            ((fn (_ f)
               (vset! 3
-                (line-break t recent (int-par t i-widow-penalty) (vref 3 f)
+                (line-break t recent (int-par t i-widow-penalty) (vref 3 f) hyph
                   (fn (_ box penalty)
                     (%append-to-vlist! t box)
                     (unless (int= penalty 0) (%append! t (penalty-node penalty)))))
                 f))
             (%frame t)))
          (%normal-paragraph! t))
-       (vref 1 (%frame t))))))
+       (vref 1 (%frame t)) (vref 3 (%frame t))))))
 
 ; What belongs in a vertical list was met in a paragraph: \par is read
 ; first, and then the token again (tex.web 1094).
@@ -549,26 +560,44 @@
                  (#t tok)))
         (scan-toks t #f #f "")))))
 
-; \patterns and \hyphenation: the words in braces are checked and kept as
-; they are read, for the day x-tex hyphenates.  A word is letters, with
-; digits between them and full stops at its ends in a pattern, and
-; hyphens in an exception (tex.web 934-939, 960-965).
+; \patterns and \hyphenation: the words in braces are kept for the
+; language \language names.  A word is letters, each kept as its \lccode,
+; with digits between them and full stops at its ends in a pattern, and
+; hyphens in an exception; a word of one letter is no exception, and
+; letters past the sixty-third are left out (tex.web 934-939, 960-965).
 (def %hyph-data!
   (fn (_ t)
     (def patterns? (int= (tx t t-chr) 1))
+    (when (if patterns? (hyph-ready? t) #f) (tex-error t "Too late for \\patterns"))
+    (def language (hyph-language t))
     (scan-left-brace t)
-    (def w (Bytes writer))
+    ; A word ends.  CODES are its letters and MARKS a pattern's digits or
+    ; an exception's breaks, both most recent first; DIGIT is the digit
+    ; after a pattern's last letter.
+    (def enter!
+      (fn (_ codes marks count digit)
+        (if patterns?
+            (when (int< 0 count)
+              (unless (hyph-pattern! t language (List reverse codes) (List reverse (pair digit marks)))
+                (tex-error t "Duplicate pattern")))
+            (when (int< 1 count) (hyph-exception! t language (List reverse codes) (List reverse marks))))))
     ; DIGIT? when the character before was a pattern's digit: the next
     ; is then a letter whatever it is.
-    ((fn (self digit?)
+    ((fn (self codes marks count digit digit?)
+       (def letter!
+         (fn (_ code)
+           (if (int< count 63) (self (pair code codes) (if patterns? (pair digit marks) marks) (int+ count 1) 0 #f)
+               (self codes marks count digit digit?))))
        (def char!
          (fn (_ c)
-           ((fn (_ digit-now?)
-              (unless (if digit-now? #t (int= c (if patterns? 46 45)))
-                (when (int= 0 (code-of t (lit lc) c)) (tex-error t (if patterns? "Nonletter" "Not a letter"))))
-              (Bytes put-u8 w c)
-              (self digit-now?))
-            (if patterns? (if digit? #f (if (int< 47 c) (int< c 58) #f)) #f))))
+           (match
+             ((if patterns? (if digit? #f (if (int< 47 c) (int< c 58) #f)) #f)
+               (if (int< count 63) (self codes marks count (int- c 48) #t) (self codes marks count digit digit?)))
+             ((if patterns? (int= c 46) #f) (letter! 0))
+             ((if patterns? #f (int= c 45))
+               (self codes (if (int< count 63) (pair count marks) marks) count digit digit?))
+             ((int= 0 (code-of t (lit lc) c)) (tex-error t (if patterns? "Nonletter" "Not a letter")))
+             (#t (letter! (code-of t (lit lc) c))))))
        (tick! t)
        (get-x-token t)
        ((fn (_ cmd)
@@ -576,14 +605,11 @@
             ((if (int= cmd c-letter) #t (int= cmd c-other-char)) (char! (tx t t-chr)))
             ((if patterns? #f (int= cmd c-char-given)) (char! (tx t t-chr)))
             ((if patterns? #f (int= cmd c-char-num)) (char! (scan-char-num t)))
-            ((int= cmd c-spacer) (do (Bytes put-u8 w 32) (self #f)))
-            ((int= cmd c-right-brace) ())
+            ((int= cmd c-spacer) (do (enter! codes marks count digit) (self () () 0 0 #f)))
+            ((int= cmd c-right-brace) (enter! codes marks count digit))
             (#t (tex-error t (if patterns? "Bad \\patterns" "Improper \\hyphenation will be flushed")))))
         (tx t t-cmd)))
-     #f)
-    ((fn (_ got s)
-       (tx! t t-hyph (if patterns? (pair (pair s (first got)) (rest got)) (pair (first got) (pair s (rest got))))))
-     (tx t t-hyph) (%written w))))
+     () () 0 0 #f)))
 
 ; \unskip, \unkern and \unpenalty take the last node off the list when it
 ; is of their kind (tex.web 1105).
