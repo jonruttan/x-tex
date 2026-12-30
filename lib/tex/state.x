@@ -37,6 +37,11 @@
 (def c-hskip 26) (def c-kern 29) (def c-leader-ship 31) (def c-ex-space 64) (def c-no-boundary 65)
 (def c-hmove 21) (def c-vmove 22) (def c-un-hbox 23) (def c-un-vbox 24) (def c-vskip 27)
 (def c-vrule 35) (def c-hrule 36) (def c-set-aux 79) (def c-set-box-dimen 83) (def c-set-box 98)
+(def c-remove-item 25) (def c-ignore-spaces 39) (def c-after-assignment 40) (def c-after-group 41)
+(def c-penalty 42) (def c-start-par 43)
+(def c-ital-corr 44) (def c-case-shift 57) (def c-message 58) (def c-extension 59)
+(def c-math-given 69) (def c-last-item 70) (def c-assign-mu-glue 76) (def c-assign-font-dimen 77)
+(def c-assign-font-int 78) (def c-def-family 86) (def c-hyph-data 99)
 (def c-min-internal 68) (def c-char-given 68) (def c-max-non-prefixed 70)
 (def c-assign-int 73) (def c-assign-dimen 74) (def c-assign-glue 75) (def c-def-code 85) (def c-set-font 87) (def c-def-font 88)
 (def c-begin-group 61) (def c-end-group 62) (def c-end-cs-name 67) (def c-register 89)
@@ -95,7 +100,18 @@
 (def t-force-eof 37) ; whether \endinput has said the file being read ends with its line
 (def t-naming 38)    ; whether a file's name is being read
 (def t-boxes 39)     ; the box registers: a cell's value is a box, or nil when void
-(def t-slots 40)
+(def t-codes 40)     ; the code tables but \catcode and \sfcode: (LC UC MATH DEL), a cell a character
+(def t-fams 41)      ; the math families' fonts: text, script and scriptscript, 16 cells each
+(def t-font-ids 42)  ; each font's identifier, a cell no definition changes
+(def t-font-ints 43) ; each font's (HYPHENCHAR SKEWCHAR), and for \nullfont its parameters after
+(def t-mu-glues 44)  ; the math glue parameters
+(def t-mu-regs 45)   ; the \muskip registers
+(def t-terminal 46)  ; the function that is given what the run says on the terminal
+(def t-after-token 47) ; the token \afterassignment has waiting, or nil
+(def t-after-group 48) ; the tokens of \aftergroup a group's end has let go, first said first
+(def t-hyph 49)      ; (PATTERNS . EXCEPTIONS) as read, most recent first, each a string of words
+(def t-last-badness 50) ; how bad the glue of the box last made was
+(def t-slots 51)
 
 (def tx (fn (_ t k) (obj-ref t (int+ k 1))))
 (def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
@@ -147,9 +163,10 @@
 (def tex-missing (fn (_ t what) (Err raise (lit tex) (Str8 append "x-tex does not yet have " what) ())))
 
 ; --- groups ------------------------------------------------------------------
-; The save stack holds a saved cell as (CELL LEVEL COMMAND VALUE), and a
+; The save stack holds a saved cell as (CELL LEVEL COMMAND VALUE), a
 ; group's beginning as (nil CODE . WORDS): what kind of group it is, and
-; what its opener left for its end.
+; what its opener left for its end; and a token of \aftergroup as
+; (0 . TOKEN).
 
 ; A group of kind CODE begins.
 (def group-begin!
@@ -163,8 +180,10 @@
     ((fn (self l) (match ((null? l) ()) ((null? (first (first l))) (first (rest (first l)))) (#t (self (rest l)))))
      (tx t t-save))))
 
-; The innermost group ends: what was saved in it is put back, and the
-; answer is the words its opener left (tex.web 281-283).
+; The innermost group ends: what was saved in it is put back, the tokens
+; of \aftergroup are left in the run for whoever ended the group to read
+; next, and the answer is the words its opener left (tex.web 281-283,
+; 326).
 (def group-end!
   (fn (_ t)
     ((fn (self l)
@@ -174,6 +193,9 @@
            (do (tx! t t-save (rest l))
                (tx! t t-level (int- (tx t t-level) 1))
                (rest (rest (first l)))))
+         ((number? (first (first l)))
+           (do (tx! t t-after-group (pair (rest (first l)) (tx t t-after-group)))
+               (self (rest l))))
          (#t
            ((fn (_ e)
               (def c (first e))
@@ -184,6 +206,12 @@
               (self (rest l)))
             (first l)))))
      (tx t t-save))))
+
+; TOKEN is to be read again when the group being built ends; outside
+; every group it is dropped (tex.web 280).
+(def group-after!
+  (fn (_ t token)
+    (when (int< 1 (tx t t-level)) (tx! t t-save (pair (pair 0 token) (tx t t-save))))))
 
 ; CELL is given the meaning COMMAND and VALUE at this level (tex.web 277).
 (def define!
@@ -208,6 +236,9 @@
 ; --- control sequences -------------------------------------------------------
 
 ; The cell of the control sequence NAME, made undefined when it is new.
+; A string ends at a null character, so the name that is one null
+; character is the string with no length, and its cell knows the
+; character.
 (def cs-cell
   (fn (_ t name)
     (def names (tx t t-names))
@@ -215,7 +246,8 @@
     (match ((null? got)
              ((fn (_ c) (names set! name c) c)
               (cell-make 0 c-undefined-cs 0 name
-                         (if (int= (str-byte-len name) 1) (char->int (str-byte-ref name 0)) -1))))
+                         ((fn (_ n) (match ((int= n 1) (char->int (str-byte-ref name 0))) ((int= n 0) 0) (#t -1)))
+                          (str-byte-len name)))))
            (#t got))))
 
 ; The cell of the active character C.
@@ -244,7 +276,8 @@
 (def i-tolerance 1) (def i-mag 17) (def i-time 20) (def i-day 21) (def i-month 22)
 (def i-year 23) (def i-max-dead-cycles 40) (def i-hang-after 41) (def i-global-defs 43)
 (def i-escape-char 45)
-(def i-end-line-char 48)
+(def i-end-line-char 48) (def i-default-hyphen-char 46) (def i-default-skew-char 47)
+(def i-hbadness 26) (def i-vbadness 27) (def i-new-line-char 49)
 
 ; The value of integer parameter N.
 (def int-par (fn (_ t n) (cell-value (vref n (tx t t-ints)))))
@@ -264,7 +297,7 @@
   (list "lineskip" "baselineskip" "parskip" "abovedisplayskip" "belowdisplayskip"
         "abovedisplayshortskip" "belowdisplayshortskip" "leftskip" "rightskip" "topskip"
         "splittopskip" "tabskip" "spaceskip" "xspaceskip" "parfillskip"))
-(def d-hfuzz 8) (def d-overfull-rule 16)
+(def d-hfuzz 8) (def d-overfull-rule 16) (def d-par-indent 0)
 (def d-line-skip-limit 2) (def d-box-max-depth 7) (def d-h-offset 18) (def d-v-offset 19)
 (def g-line-skip 0) (def g-baseline-skip 1)
 (def g-space-skip 12) (def g-xspace-skip 13)
@@ -273,11 +306,22 @@
 (def dimen-par (fn (_ t n) (cell-value (vref n (tx t t-dimens)))))
 (def glue-par (fn (_ t n) (cell-value (vref n (tx t t-glues)))))
 
-; The registers of kind KIND: 0 \count, 1 \dimen, 2 \skip, 3 \toks.
+; The registers of kind KIND: 0 \count, 1 \dimen, 2 \skip, 3 \muskip, 5
+; \toks.  The kinds are TeX's levels of internal quantity (tex.web 410).
 (def registers
   (fn (_ t kind)
     (tx t (match ((int= kind 0) t-counts) ((int= kind 1) t-dimen-regs) ((int= kind 2) t-skip-regs)
-                 (#t t-toks-regs)))))
+                 ((int= kind 3) t-mu-regs) (#t t-toks-regs)))))
+
+; The table of the codes named TABLE: cat, sf, lc, uc, math or del.
+(def code-table
+  (fn (_ t table)
+    (match ((eq? table (lit cat)) (tx t t-cats)) ((eq? table (lit sf)) (tx t t-sfs))
+           ((eq? table (lit lc)) (vref 0 (tx t t-codes))) ((eq? table (lit uc)) (vref 1 (tx t t-codes)))
+           ((eq? table (lit math)) (vref 2 (tx t t-codes))) (#t (vref 3 (tx t t-codes))))))
+
+; Character C's code in the table named TABLE.
+(def code-of (fn (_ t table c) (cell-value (vref c (code-table t table)))))
 
 ; The token list parameters, in the order of tex.web 230.
 (def %toks-names
@@ -323,9 +367,10 @@
 ; an alist of year, month, day, hour and minute.  OPEN-INPUT opens the
 ; file at a path to be read: (SOURCE . CLOSE), a function that answers its
 ; lines as the mouth wants them and one that closes it, or nil when there
-; is no such file.
+; is no such file.  TERMINAL is given what the run says on the terminal, a
+; string at a time.
 (def tex-make
-  (fn (_ find-font date open-input)
+  (fn (_ find-font date open-input terminal)
     (def t (Vector make t-slots ()))
     (def letter? (fn (_ c) (if (int< 64 c) (if (int< c 91) #t (if (int< 96 c) (int< c 123) #f)) #f)))
     (tx! t t-cats
@@ -358,6 +403,30 @@
     (tx! t t-glues (table %glue-names c-assign-glue spec-zero))
     (tx! t t-dimen-regs (Vector build 256 (fn (_ n) (cell-make 1 0 0 () -1))))
     (tx! t t-skip-regs (Vector build 256 (fn (_ n) (cell-make 1 0 spec-zero () -1))))
+    ; A letter is its own lower case and the capital its upper; a
+    ; character's math code is itself, a digit's and a letter's of the
+    ; variable family; and only the full stop is a delimiter, the null one
+    ; (tex.web 232, 240).
+    (tx! t t-codes
+      (Vector of
+        (Vector build 256 (fn (_ c) (cell-make 1 0 (if (letter? c) (if (int< c 91) (int+ c 32) c) 0) () -1)))
+        (Vector build 256 (fn (_ c) (cell-make 1 0 (if (letter? c) (if (int< c 91) c (int- c 32)) 0) () -1)))
+        (Vector build 256
+          (fn (_ c) (cell-make 1 0 (match ((letter? c) (int+ c 28928)) ((if (int< 47 c) (int< c 58) #f) (int+ c 28672)) (#t c))
+                               () -1)))
+        (Vector build 256 (fn (_ c) (cell-make 1 0 (if (int= c 46) 0 -1) () -1)))))
+    (tx! t t-fams (Vector build 48 (fn (_ n) (cell-make 1 0 0 () -1))))
+    (tx! t t-font-ids (Dict make))
+    ((tx t t-font-ids) set! 0 (cell-make 1 c-set-font 0 "nullfont" -1))
+    (tx! t t-font-ints (Dict make))
+    ; \nullfont hyphenates with a hyphen, has no skew character and has
+    ; seven parameters, all zero (tex.web 552).
+    ((tx t t-font-ints) set! 0 (Vector of 45 -1 (Vector make 7 0)))
+    (tx! t t-mu-glues (table (list "thinmuskip" "medmuskip" "thickmuskip") c-assign-mu-glue spec-zero))
+    (tx! t t-mu-regs (Vector build 256 (fn (_ n) (cell-make 1 0 spec-zero () -1))))
+    (tx! t t-terminal terminal)
+    (tx! t t-hyph (pair () ()))
+    (tx! t t-last-badness 0)
     (tx! t t-radix 0)
     (tx! t t-mag-set 0)
     (tx! t t-toks (table %toks-names c-assign-toks ()))
@@ -403,6 +472,11 @@
   c-hmove c-vmove c-un-hbox c-un-vbox c-vskip c-vrule c-hrule c-set-aux c-set-box-dimen c-set-box
   t-boxes d-line-skip-limit d-box-max-depth d-h-offset d-v-offset g-line-skip g-baseline-skip
   k-every-vbox
+  c-remove-item c-ignore-spaces c-penalty c-start-par c-ital-corr c-case-shift c-message c-extension
+  c-math-given c-last-item c-assign-mu-glue c-assign-font-dimen c-assign-font-int c-def-family
+  c-hyph-data t-codes t-fams t-font-ids t-font-ints t-mu-glues t-mu-regs t-terminal code-table code-of
+  i-default-hyphen-char i-default-skew-char c-after-assignment c-after-group t-after-token
+  t-after-group t-hyph t-last-badness i-hbadness i-vbadness i-new-line-char d-par-indent group-after!
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing

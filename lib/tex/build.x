@@ -13,14 +13,12 @@
 ; negative inside a box, the nodes most recent first, and the space factor
 ; in horizontal mode.
 ;
-; What is obeyed so far is a run with macros and no paragraphs: the
-; assignments of \catcode, \sfcode, the integer parameters and the \count
-; registers, with \advance, \multiply and \divide; \def and its kin, \let,
-; \futurelet, \chardef and \countdef, after \global, \long and \outer;
-; \font and a font's selector; braces, \begingroup and \endgroup;
-; \hbox{...} at its natural width, characters with their font's ligatures
-; and kerns, spaces, \shipout and \end.  Anything else stops the run
-; saying what x-tex does not yet have.
+; What is obeyed so far is what builds boxes and what plain.tex does as
+; it is read: assignments of every kind but those of math's own, boxes
+; and rules, glue, kerns and penalties, the words a run says, and \end.
+; There are no paragraphs and no page builder: a character in vertical
+; mode, or a box on the page with no \shipout, stops the run saying what
+; x-tex does not yet have, as does any command not written yet.
 (module tex/build)
 
 (import tex/vec vref vset!)
@@ -36,19 +34,27 @@
   registers spec-make spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order
   c-input c-toks-register c-assign-toks k-output k-every-hbox toks-cell c-hmove c-vmove c-un-hbox
   c-un-vbox c-vskip c-vrule c-hrule c-set-aux c-set-box-dimen c-set-box t-boxes d-line-skip-limit
-  d-box-max-depth g-line-skip g-baseline-skip k-every-vbox t-cats t-sfs t-ints t-fonts
-  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par
-  t-done tx tx! cell-cmd cell-value cell-name tex-error tex-missing group-begin! group-code
-  group-end! define! define-global! cs-cell primitive! i-mag i-hang-after int-par sf-code tex-make)
+  d-box-max-depth g-line-skip g-baseline-skip k-every-vbox c-remove-item c-ignore-spaces
+  c-penalty c-start-par c-ital-corr c-case-shift c-message c-extension c-math-given c-last-item
+  c-assign-mu-glue c-assign-font-dimen c-assign-font-int c-def-family c-hyph-data t-fams
+  t-font-ids t-font-ints t-terminal code-table code-of i-default-hyphen-char i-default-skew-char
+  c-after-assignment c-after-group t-after-token t-after-group t-hyph i-new-line-char
+  d-par-indent group-after! t-ints t-null-cs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs
+  t-tok t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx! cell-make cell-cmd cell-value
+  cell-name cell-code tex-error tex-missing group-begin! group-code group-end! define!
+  define-global! cs-cell active-cell primitive! i-mag i-hang-after int-par sf-code tex-make)
 (import tex/mouth get-next back-input! back-token! back-list!)
-(import tex/scan get-x-token get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
+(import x/codec/bytes)
+(import tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
+        scan-four-bit-int scan-fifteen-bit-int scan-font-ident scan-font-dimen font-param
         scan-int scan-char-num scan-eight-bit-int scan-file-name scan-normal-dimen scan-glue)
-(import tex/expand tex-expand scan-toks cs-string)
-(import tex/tfm tfm-load tfm-name tfm-design-size tfm-size tfm-param tfm-char? tfm-lig-kern)
+(import tex/expand tex-expand scan-toks cs-string tokens-string)
+(import tex/tfm tfm-load tfm-name tfm-design-size tfm-size tfm-char? tfm-italic tfm-lig-kern)
 (import tex/dvi dvi-make dvi-finish!)
-(import tex/box n-hlist n-vlist node-kind char-node ligature-node kern-node glue-spec glue-node rule-node rule-running
+(import tex/box n-hlist n-vlist n-char n-ligature n-glue n-kern n-penalty node-kind char-node ligature-node kern-node
+        glue-spec glue-node rule-node rule-running penalty-node null-box
         box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out)
-(import x/core/doors int+ int- int* int/ int% int< int= str-byte-len str-byte-ref char->int obj-same?)
+(import x/core/doors int+ int- int* int/ int% int< int= str-byte-len str-byte-ref str-byte-sub char->int obj-same?)
 
 (def %vmode 1)
 (def %hmode 102)
@@ -165,8 +171,7 @@
 (def %space!
   (fn (_ t)
     (def f (cell-value (tx t t-cur-font)))
-    (def font (if (int= f 0) () ((tx t t-fonts) get f)))
-    (def param (fn (_ n) (if (null? font) 0 (tfm-param font n))))
+    (def param (fn (_ n) (font-param t f n)))
     (def glues (tx t t-font-glue))
     (def normal
       (fn (_)
@@ -238,7 +243,7 @@
      (vref 19 (tx t t-ints)) (vref i-hang-after (tx t t-ints)) (vref 17 (tx t t-dimens)))))
 
 ; A box begins, or one is taken from a register, to go WHERE (tex.web
-; 1079-1084).  The command's number says which: 0 \box, 1 \copy, 4 \vtop,
+; 1079-1084).  The command's number says which: 0 \box, 1 \copy, 2 \lastbox, 4 \vtop,
 ; and 4 more than its mode for \vbox and \hbox.
 (def %begin-box!
   (fn (_ t where)
@@ -251,7 +256,20 @@
       ((int= which 1)
         ((fn (_ box) (%box-end! t where (if (null? box) () (box-copy box))))
          (cell-value (vref (scan-eight-bit-int t) (tx t t-boxes)))))
-      ((int< which 4) (tex-missing t "\\lastbox and \\vsplit"))
+      ; \lastbox takes the box the list ends with off it, unshifted, and
+      ; is void when it ends with anything else (tex.web 1080).
+      ((int= which 2)
+        ((fn (_ f)
+           (when (if (int= (vref 0 f) %vmode) (null? (vref 1 f)) #f) (%cant t "lastbox"))
+           ((fn (_ l)
+              (match ((if (null? l) #f (int< (node-kind (first l)) 2))
+                       (do (vset! 1 (rest l) f)
+                           (vset! 4 0 (first l))
+                           (%box-end! t where (first l))))
+                     (#t (%box-end! t where ()))))
+            (vref 1 f)))
+         (%frame t)))
+      ((int= which 3) (tex-missing t "\\vsplit"))
       (#t
         ((fn (_ horizontal?)
            ; (EXACTLY? . SIZE): the box's width or height, or how much
@@ -303,18 +321,28 @@
           (unless copy? (vset! 2 () cell))
           ((fn (_ f) (vset! 1 (List append (List reverse (box-list box)) (vref 1 f)) f)) (%frame t))))))
 
+; A group ends, and the tokens \aftergroup kept for its end are read
+; next, first said first (tex.web 326).
+(def %unsave!
+  (fn (_ t)
+    ((fn (_ words)
+       ((fn (_ after) (unless (null? after) (do (tx! t t-after-group ()) (back-list! t after))))
+        (tx t t-after-group))
+       words)
+     (group-end! t))))
+
 ; A right brace ends the innermost group, and the box it closes (tex.web
 ; 1068, 1086).
 (def %right-brace!
   (fn (_ t)
     (def code (group-code t))
     (match ((null? code) (tex-error t "Too many }'s"))
-           ((int= code %simple-group) (group-end! t))
+           ((int= code %simple-group) (%unsave! t))
            ((int= code %hbox-group)
              ((fn (_ words nodes)
                 (tx! t t-nest (rest (tx t t-nest)))
                 (%box-end! t (first words) (hpack t nodes (first (rest (rest words))) (first (rest words)))))
-              (group-end! t) (List reverse (vref 1 (%frame t)))))
+              (%unsave! t) (List reverse (vref 1 (%frame t)))))
            ; A vertical box is no deeper than \boxmaxdepth as it stands
            ; inside the box (tex.web 1086).
            ((if (int= code %vbox-group) #t (int= code %vtop-group))
@@ -323,10 +351,154 @@
                    (tx! t t-nest (rest (tx t t-nest)))
                    ((fn (_ box) (%box-end! t (first words) (if (int= code %vtop-group) (box-vtop! box) box)))
                     (vpack t nodes (first (rest (rest words))) (first (rest words)) most)))
-                 (group-end! t) (List reverse (vref 1 (%frame t)))))
+                 (%unsave! t) (List reverse (vref 1 (%frame t)))))
               (dimen-par t d-box-max-depth)))
            ((int= code %semi-simple-group) (tex-error t "Extra }, or forgotten \\endgroup"))
            (#t (tex-missing t "every kind of group")))))
+
+; --- what a run says, and the words it is given --------------------------------
+
+; What the writer W has been given, a string.
+(def %written
+  (fn (_ w)
+    (if (int= (Bytes size w) 0) ""
+        ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Bytes written w)))))
+
+; S as TeX prints it: the character \newlinechar names ends the line, and
+; a character that does not print is ^^ and one that does (tex.web 49,
+; 58-59).
+(def %printed
+  (fn (_ t s)
+    (def w (Bytes writer))
+    (def nl (int-par t i-new-line-char))
+    (def hex (fn (_ n) (if (int< n 10) (int+ n 48) (int+ n 87))))
+    ((fn (self i)
+       (when (int< i (str-byte-len s))
+         (do ((fn (_ c)
+                (match ((int= c nl) (Bytes put-u8 w 10))
+                       ((if (int< 31 c) (int< c 127) #f) (Bytes put-u8 w c))
+                       (#t (do (Bytes put-u8 w 94)
+                               (Bytes put-u8 w 94)
+                               (match ((int< c 64) (Bytes put-u8 w (int+ c 64)))
+                                      ((int< c 128) (Bytes put-u8 w (int- c 64)))
+                                      (#t (do (Bytes put-u8 w (hex (int/ c 16)))
+                                              (Bytes put-u8 w (hex (int% c 16))))))))))
+              (char->int (str-byte-ref s i)))
+             (self (int+ i 1)))))
+     0)
+    (%written w)))
+
+; \message says its words, expanded, on the terminal, and \errmessage
+; makes an error of them (tex.web 1279-1283).
+(def %message!
+  (fn (_ t)
+    (def error? (int= (tx t t-chr) 1))
+    (def s (%printed t (tokens-string t (scan-toks t #f #t ""))))
+    (if error? (tex-error t s) ((tx t t-terminal) (lit message) s))))
+
+; \immediate\write: the words are expanded now, in no mode at all, and
+; said on the terminal; a stream below zero is the log's alone, and x-tex
+; keeps no log (tex.web 1370).
+(def %write!
+  (fn (_ t)
+    (def n (scan-int t))
+    (def toks (scan-toks t #f #f ""))
+    (def frame (%frame t))
+    (def mode (vref 0 frame))
+    (back-list! t (pair 379 (List append toks (list 637))))
+    (vset! 0 0 frame)
+    (def shown (tokens-string t (scan-toks t #f #t "")))
+    (vset! 0 mode frame)
+    (unless (int< n 0) ((tx t t-terminal) (lit write) (%printed t shown)))))
+
+; \immediate does at once the \write that follows it; before anything
+; else it does nothing (tex.web 1375).
+(def %extension!
+  (fn (_ t)
+    (def later "\\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page")
+    (match
+      ((int= (tx t t-chr) 4)
+        (do (get-x-token t)
+            (match ((not (int= (tx t t-cmd) c-extension)) (back-input! t))
+                   ((int= (tx t t-chr) 1) (%write! t))
+                   ((int< 2 (tx t t-chr)) (back-input! t))
+                   (#t (tex-missing t later)))))
+      (#t (tex-missing t later)))))
+
+; \uppercase and \lowercase: the tokens in braces are read again, each
+; character and each active character changed to its code in the table,
+; when that is not zero (tex.web 1285-1289).
+(def %case-shift!
+  (fn (_ t)
+    (def table (code-table t (tx t t-chr)))
+    (def to (fn (_ c) ((fn (_ n) (if (int= n 0) c n)) (cell-value (vref c table)))))
+    (back-list! t
+      (List map
+        (fn (_ tok)
+          (match ((number? tok) ((fn (_ c) (int+ (int- tok c) (to c))) (int% tok 256)))
+                 ((null? (cell-name tok)) (active-cell t (to (cell-code tok))))
+                 (#t tok)))
+        (scan-toks t #f #f "")))))
+
+; \patterns and \hyphenation: the words in braces are checked and kept as
+; they are read, for the day x-tex hyphenates.  A word is letters, with
+; digits between them and full stops at its ends in a pattern, and
+; hyphens in an exception (tex.web 934-939, 960-965).
+(def %hyph-data!
+  (fn (_ t)
+    (def patterns? (int= (tx t t-chr) 1))
+    (scan-left-brace t)
+    (def w (Bytes writer))
+    ; DIGIT? when the character before was a pattern's digit: the next
+    ; is then a letter whatever it is.
+    ((fn (self digit?)
+       (def char!
+         (fn (_ c)
+           ((fn (_ digit-now?)
+              (unless (if digit-now? #t (int= c (if patterns? 46 45)))
+                (when (int= 0 (code-of t (lit lc) c)) (tex-error t (if patterns? "Nonletter" "Not a letter"))))
+              (Bytes put-u8 w c)
+              (self digit-now?))
+            (if patterns? (if digit? #f (if (int< 47 c) (int< c 58) #f)) #f))))
+       (tick! t)
+       (get-x-token t)
+       ((fn (_ cmd)
+          (match
+            ((if (int= cmd c-letter) #t (int= cmd c-other-char)) (char! (tx t t-chr)))
+            ((if patterns? #f (int= cmd c-char-given)) (char! (tx t t-chr)))
+            ((if patterns? #f (int= cmd c-char-num)) (char! (scan-char-num t)))
+            ((int= cmd c-spacer) (do (Bytes put-u8 w 32) (self #f)))
+            ((int= cmd c-right-brace) ())
+            (#t (tex-error t (if patterns? "Bad \\patterns" "Improper \\hyphenation will be flushed")))))
+        (tx t t-cmd)))
+     #f)
+    ((fn (_ got s)
+       (tx! t t-hyph (if patterns? (pair (pair s (first got)) (rest got)) (pair (first got) (pair s (rest got))))))
+     (tx t t-hyph) (%written w))))
+
+; \unskip, \unkern and \unpenalty take the last node off the list when it
+; is of their kind (tex.web 1105).
+(def %delete-last!
+  (fn (_ t)
+    (def kind (tx t t-chr))
+    (def f (%frame t))
+    (def l (vref 1 f))
+    (match ((null? l)
+             (when (if (int= (vref 0 f) %vmode) (not (int= kind n-glue)) #f)
+               (%cant t (if (int= kind n-kern) "unkern" "unpenalty"))))
+           ((int= (node-kind (first l)) kind) (vset! 1 (rest l) f))
+           (#t ()))))
+
+; \/ after a character is a kern of its italic correction (tex.web 1113).
+(def %italic-correction!
+  (fn (_ t)
+    ((fn (_ l)
+       (unless (null? l)
+         ((fn (_ n)
+            (when (if (int= (node-kind n) n-char) #t (int= (node-kind n) n-ligature))
+              (%append! t (kern-node (tfm-italic ((tx t t-fonts) get (vref 1 n)) (vref 2 n))))))
+          (first l))))
+     (vref 1 (%frame t)))))
 
 ; --- assignments -------------------------------------------------------------
 
@@ -383,10 +555,22 @@
                     (tex-error t (Str8 append "Font \\" (cell-name u) "=" name " not loadable: Metric (TFM) file not found")))
                   (tx! t t-font-count (int+ 1 (tx t t-font-count)))
                   (fonts set! (tx t t-font-count) (tfm-load name file size))
+                  ((tx t t-font-ints) set! (tx t t-font-count)
+                    (Vector of (int-par t i-default-hyphen-char) (int-par t i-default-skew-char)))
                   (tx t t-font-count))
                 ((tx t t-find-font) name)))
              (#t loaded))
-      u)))
+      u)
+    ; The font is known in messages and to \the by the name it was last
+    ; given: FONT and the character for an active one (tex.web 1257,
+    ; 1260).
+    ((fn (_ f name)
+       ((fn (_ id) (if (null? id) ((tx t t-font-ids) set! f (cell-make 1 c-set-font f name -1)) (vset! 3 name id)))
+        ((tx t t-font-ids) get f)))
+     (cell-value u)
+     (match ((null? (cell-name u)) (Str8 append "FONT" (cs-string t u)))
+            ((obj-same? u (tx t t-null-cs)) "FONT")
+            (#t (cell-name u))))))
 
 ; N times X, and X over N, as TeX works them (tex.web 105, 106).
 ; \advance, \multiply or \divide, OP, of a whole number (tex.web 1236).
@@ -401,6 +585,7 @@
     (match ((int= cmd c-assign-int) (pair 0 (tx t t-chr)))
            ((int= cmd c-assign-dimen) (pair 1 (tx t t-chr)))
            ((int= cmd c-assign-glue) (pair 2 (tx t t-chr)))
+           ((int= cmd c-assign-mu-glue) (pair 3 (tx t t-chr)))
            ((int= cmd c-register)
              ((fn (_ kind) (pair kind (vref (scan-eight-bit-int t) (registers t kind)))) (tx t t-chr)))
            (#t (tex-missing t "arithmetic on what is not a number, a dimension or glue")))))
@@ -422,8 +607,9 @@
      (part (spec-shrink g) (spec-shrink-order g) (spec-shrink old) (spec-shrink-order old)))))
 
 ; \advance, \multiply and \divide (tex.web 1236-1240).  A product or a
-; quotient past what its kind can hold is TeX's arithmetic overflow, and
-; so is a dimension's sum; a whole number's sum is not checked.
+; quotient past what its kind can hold is TeX's arithmetic overflow; a sum
+; is not checked, and a dimension can be advanced past the largest TeX
+; will read.
 (def %arithmetic!
   (fn (_ t op def!)
     (def variable (%variable t))
@@ -435,12 +621,8 @@
       (match
         ((int= op c-advance)
           (match ((int= kind 0) (int+ old (scan-int t)))
-                 ((int= kind 1)
-                   ((fn (_ sum)
-                      (when (if (int< 1073741823 sum) #t (int< sum -1073741823)) (tex-error t "Arithmetic overflow"))
-                      sum)
-                    (int+ old (scan-normal-dimen t))))
-                 (#t (%glue-sum (scan-glue t) old))))
+                 ((int= kind 1) (int+ old (scan-normal-dimen t)))
+                 (#t (%glue-sum (scan-glue t kind) old))))
         (#t
           ((fn (_ n)
              (def one
@@ -462,19 +644,24 @@
 (def %hskip-glue
   (fn (_ t which)
     (match ((int= which 0) %fil-glue) ((int= which 1) %fill-glue) ((int= which 2) %ss-glue)
-           ((int= which 3) %fil-neg-glue) (#t (scan-glue t)))))
+           ((int= which 3) %fil-neg-glue) (#t (scan-glue t 2)))))
 
-; \catcode, \sfcode: a character's code is set (tex.web 1232).
+; \catcode, \sfcode, \lccode, \uccode, \mathcode and \delcode: a
+; character's code is set (tex.web 1232).
 (def %code!
   (fn (_ t def!)
     (def table (tx t t-chr))
     (def c (scan-char-num t))
     (scan-optional-equals t)
     (def n (scan-int t))
-    (def most (if (eq? table (lit cat)) 15 32767))
-    (when (if (int< n 0) #t (int< most n))
-      (tex-error t (Str8 append "Invalid code (" (Str8 str n) "), should be in the range 0.." (Str8 str most))))
-    (def! (vref c (tx t (if (eq? table (lit cat)) t-cats t-sfs))) 0 n)))
+    (def del? (eq? table (lit del)))
+    (def most
+      (match ((eq? table (lit cat)) 15) ((eq? table (lit math)) 32768) ((eq? table (lit sf)) 32767)
+             (del? 16777215) (#t 255)))
+    (when (if (if (int< n 0) (not del?) #f) #t (int< most n))
+      (tex-error t (Str8 append "Invalid code (" (Str8 str n) "), should be "
+                                (if del? "at most " "in the range 0..") (Str8 str most))))
+    (def! (vref c (code-table t table)) 0 n)))
 
 ; \def, \gdef, \edef or \xdef, KIND 0 to 3, with the prefixes PREFIXES
 ; (tex.web 1218).
@@ -502,7 +689,7 @@
               (do (get-next t) (when (int= (tx t t-cmd) c-spacer) (get-next t)))))))
     (def! cell (tx t t-cmd) (tx t t-chr))))
 
-; \chardef and \countdef: a control sequence is a character's number or a
+; \chardef, \mathchardef, \countdef and its kin: a control sequence is a character's number or a
 ; register (tex.web 1224).
 (def %shorthand!
   (fn (_ t def!)
@@ -511,11 +698,12 @@
     (def! cell c-relax 256)
     (scan-optional-equals t)
     (match ((int= kind 0) (def! cell c-char-given (scan-char-num t)))
+           ((int= kind 1) (def! cell c-math-given (scan-fifteen-bit-int t)))
            ((int= kind 2) (def! cell c-assign-int (vref (scan-eight-bit-int t) (registers t 0))))
            ((int= kind 3) (def! cell c-assign-dimen (vref (scan-eight-bit-int t) (registers t 1))))
            ((int= kind 4) (def! cell c-assign-glue (vref (scan-eight-bit-int t) (registers t 2))))
-           ((int= kind 6) (def! cell c-assign-toks (vref (scan-eight-bit-int t) (registers t 3))))
-           (#t (tex-missing t "\\mathchardef and \\muskipdef")))))
+           ((int= kind 5) (def! cell c-assign-mu-glue (vref (scan-eight-bit-int t) (registers t 3))))
+           (#t (def! cell c-assign-toks (vref (scan-eight-bit-int t) (registers t 5)))))))
 
 ; A token list is given to CELL: another register's or parameter's, or
 ; the tokens in braces that follow.  \output keeps its list in braces of
@@ -526,7 +714,7 @@
     (get-non-blank-non-relax t)
     (def cmd (tx t t-cmd))
     (def from
-      (match ((int= cmd c-toks-register) (vref (scan-eight-bit-int t) (registers t 3)))
+      (match ((int= cmd c-toks-register) (vref (scan-eight-bit-int t) (registers t 5)))
              ((int= cmd c-assign-toks) (tx t t-chr))
              (#t ())))
     (match
@@ -566,7 +754,7 @@
       ((int= cmd c-assign-int)
         ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-int t))) (tx t t-chr)))
       ((int= cmd c-assign-toks) (%toks! t (tx t t-chr) def!))
-      ((int= cmd c-toks-register) ((fn (_ cell) (%toks! t cell def!)) (vref (scan-eight-bit-int t) (registers t 3))))
+      ((int= cmd c-toks-register) ((fn (_ cell) (%toks! t cell def!)) (vref (scan-eight-bit-int t) (registers t 5))))
       ((int= cmd c-assign-dimen)
         ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-normal-dimen t))) (tx t t-chr)))
       ((int= cmd c-set-box)
@@ -591,18 +779,37 @@
            (scan-optional-equals t)
            (match ((int= which %vmode) (%prev-depth! t (scan-normal-dimen t)))
                   (#t ((fn (_ n)
-                         (when (if (int< n 1) #t (int< 32767 n)) (tex-error t "Bad space factor"))
+                         (when (if (int< n 1) #t (int< 32767 n)) (tex-error t (Str8 append "Bad space factor (" (Str8 str n) ")")))
                          (%space-factor! t n))
                        (scan-int t)))))
          (tx t t-chr)))
       ((int= cmd c-assign-glue)
-        ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-glue t))) (tx t t-chr)))
+        ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-glue t 2))) (tx t t-chr)))
+      ((int= cmd c-assign-mu-glue)
+        ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-glue t 3))) (tx t t-chr)))
+      ; \textfont, \scriptfont and \scriptscriptfont of a math family.
+      ((int= cmd c-def-family)
+        ((fn (_ size)
+           ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-font-ident t)))
+            (vref (int+ size (scan-four-bit-int t)) (tx t t-fams))))
+         (tx t t-chr)))
+      ; A font's parameters, its \hyphenchar and its \skewchar are the
+      ; font's own, whatever the group (tex.web 1253).
+      ((int= cmd c-assign-font-dimen)
+        ((fn (_ place) (scan-optional-equals t) (vset! (rest place) (scan-normal-dimen t) (first place)))
+         (scan-font-dimen t #t)))
+      ((int= cmd c-assign-font-int)
+        ((fn (_ which)
+           ((fn (_ f) (scan-optional-equals t) (vset! which (scan-int t) ((tx t t-font-ints) get f)))
+            (scan-font-ident t)))
+         (tx t t-chr)))
+      ((int= cmd c-hyph-data) (%hyph-data! t))
       ((int= cmd c-register)
         ((fn (_ kind)
            ((fn (_ cell)
               (scan-optional-equals t)
               (def! cell 0
-                (match ((int= kind 0) (scan-int t)) ((int= kind 1) (scan-normal-dimen t)) (#t (scan-glue t)))))
+                (match ((int= kind 0) (scan-int t)) ((int= kind 1) (scan-normal-dimen t)) (#t (scan-glue t kind)))))
             (vref (scan-eight-bit-int t) (registers t kind))))
          (tx t t-chr)))
       ((if (int< cmd c-advance) #f (not (int< c-divide cmd))) (%arithmetic! t cmd def!))
@@ -612,7 +819,9 @@
       ((int= cmd c-def) (%def! t (tx t t-chr) prefixes global?))
       ((int= cmd c-let) (%let! t (int= (tx t t-chr) 1) def!))
       ((int= cmd c-shorthand-def) (%shorthand! t def!))
-      (#t (tex-missing t "every assignment")))))
+      (#t (tex-missing t "every assignment")))
+    ; The token \afterassignment kept is read next (tex.web 1269).
+    ((fn (_ tok) (unless (null? tok) (do (tx! t t-after-token ()) (back-token! t tok)))) (tx t t-after-token))))
 
 ; --- the commands ------------------------------------------------------------
 
@@ -636,9 +845,32 @@
       ((int= cmd c-begin-group) (group-begin! t %semi-simple-group ()))
       ((int= cmd c-end-group)
         (match ((null? (group-code t)) (tex-error t "Extra \\endgroup"))
-               ((int= (group-code t) %semi-simple-group) (group-end! t))
+               ((int= (group-code t) %semi-simple-group) (%unsave! t))
                (#t (tex-error t "Extra \\endgroup"))))
       ((int= cmd c-end-cs-name) (tex-error t "Extra \\endcsname"))
+      ((int= cmd c-after-assignment) (do (get-next t) (tx! t t-after-token (tx t t-tok))))
+      ((int= cmd c-after-group) (do (get-next t) (group-after! t (tx t t-tok))))
+      ((int= cmd c-ignore-spaces) (do (get-non-blank t) (back-input! t)))
+      ((int= cmd c-penalty) (%append! t (penalty-node (scan-int t))))
+      ((int= cmd c-remove-item) (%delete-last! t))
+      ((int= cmd c-case-shift) (%case-shift! t))
+      ((int= cmd c-message) (%message! t))
+      ((int= cmd c-extension) (%extension! t))
+      ; \indent in a horizontal list is an empty box \parindent wide, and
+      ; \noindent nothing (tex.web 1093).
+      ((int= cmd c-start-par)
+        (match ((not (%horizontal? t)) (tex-missing t "paragraphs"))
+               ((int= (tx t t-chr) 1)
+                 (do (%append! t (null-box (dimen-par t d-par-indent))) (%space-factor! t 1000)))
+               (#t ())))
+      ((int= cmd c-ital-corr) (if (%vertical? t) (%cant t "/") (%italic-correction! t)))
+      ; A math character belongs to math, and so do the quantities that
+      ; can only be read (tex.web 1046, 1048).
+      ((int= cmd c-math-given) (tex-error t "Missing $ inserted"))
+      ((int= cmd c-last-item)
+        (%cant t ((fn (_ n) (match ((int= n 0) "lastpenalty") ((int= n 1) "lastkern") ((int= n 2) "lastskip")
+                                   ((int= n 3) "inputlineno") (#t "badness")))
+                  (tx t t-chr))))
       ((int= cmd c-kern)
         (if (if (%horizontal? t) #t (%vertical? t)) (%append! t (kern-node (scan-normal-dimen t)))
             (tex-missing t "math")))
@@ -685,11 +917,12 @@
 
 ; --- a run -------------------------------------------------------------------
 
-; A run of IniTeX, its primitives defined: FIND-FONT, DATE and OPEN-INPUT as
-; tex-make takes them, and SINK the function the DVI file's bytes are given to.
+; A run of IniTeX, its primitives defined: FIND-FONT, DATE, OPEN-INPUT and
+; TERMINAL as tex-make takes them, and SINK the function the DVI file's
+; bytes are given to.
 (def tex-new
-  (fn (_ find-font date sink open-input)
-    (def t (tex-make find-font date open-input))
+  (fn (_ find-font date sink open-input terminal)
+    (def t (tex-make find-font date open-input terminal))
     (primitive! t "relax" c-relax 256)
     (primitive! t "par" c-par-end 256)
     (tx! t t-par (cs-cell t "par"))
@@ -729,6 +962,27 @@
     (primitive! t "prevdepth" c-set-aux %vmode)
     (primitive! t "spacefactor" c-set-aux %hmode)
     (primitive! t "sfcode" c-def-code (lit sf))
+    (primitive! t "lccode" c-def-code (lit lc))
+    (primitive! t "uccode" c-def-code (lit uc))
+    (primitive! t "mathcode" c-def-code (lit math))
+    (primitive! t "delcode" c-def-code (lit del))
+    (primitive! t "lowercase" c-case-shift (lit lc))
+    (primitive! t "uppercase" c-case-shift (lit uc))
+    (primitive! t "textfont" c-def-family 0)
+    (primitive! t "scriptfont" c-def-family 16)
+    (primitive! t "scriptscriptfont" c-def-family 32)
+    (primitive! t "fontdimen" c-assign-font-dimen 0)
+    (primitive! t "hyphenchar" c-assign-font-int 0)
+    (primitive! t "skewchar" c-assign-font-int 1)
+    (primitive! t "muskip" c-register 3)
+    (primitive! t "penalty" c-penalty 0)
+    (primitive! t "unpenalty" c-remove-item n-penalty)
+    (primitive! t "unkern" c-remove-item n-kern)
+    (primitive! t "unskip" c-remove-item n-glue)
+    (primitive! t "ignorespaces" c-ignore-spaces 0)
+    (primitive! t "afterassignment" c-after-assignment 0)
+    (primitive! t "aftergroup" c-after-group 0)
+    (primitive! t "/" c-ital-corr 0)
     (primitive! t "count" c-register 0)
     (primitive! t "dimen" c-register 1)
     (primitive! t "skip" c-register 2)
@@ -759,6 +1013,11 @@
     (primitive! t "global" c-prefix 4)
     (all! c-def 0 (list "def" "gdef" "edef" "xdef"))
     (all! c-let 0 (list "let" "futurelet"))
+    (all! c-message 0 (list "message" "errmessage"))
+    (all! c-extension 0 (list "openout" "write" "closeout" "special" "immediate" "setlanguage"))
+    (all! c-last-item 0 (list "lastpenalty" "lastkern" "lastskip" "inputlineno" "badness"))
+    (all! c-start-par 0 (list "noindent" "indent"))
+    (all! c-hyph-data 0 (list "hyphenation" "patterns"))
     (all! c-shorthand-def 0 (list "chardef" "mathchardef" "countdef" "dimendef" "skipdef" "muskipdef" "toksdef"))
     (all! c-convert 0 (list "number" "romannumeral" "string" "meaning" "fontname" "jobname"))
     (all! c-if-test 0

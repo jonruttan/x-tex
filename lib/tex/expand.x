@@ -24,15 +24,17 @@
 (import tex/vec vref vset!)
 (import x/codec/bytes)
 (import tex/state
-  c-relax c-left-brace c-right-brace c-mac-param c-spacer c-active-char c-min-internal
+  c-relax c-left-brace c-right-brace c-mac-param c-spacer c-letter c-active-char c-min-internal
   c-max-internal c-max-command c-undefined-cs c-end-cs-name c-expand-after c-no-expand c-if-test
   c-fi-or-else c-cs-name c-convert c-the c-call t-conds t-frozen-relax tok=? tok<? spec-width
   spec-stretch spec-shrink spec-stretch-order spec-shrink-order c-input t-open-input t-force-eof
-  t-naming t-boxes t-null-cs t-cmd t-chr t-cs t-tok t-align t-nest t-par tx tx! cell-cmd
-  cell-value cell-name cell-code tex-error tex-missing define! cs-cell i-escape-char int-par)
+  t-naming t-boxes t-font-ids t-null-cs t-fonts t-cmd t-chr t-cs t-tok t-align t-nest t-par tx
+  tx! cell-cmd cell-value cell-name cell-code tex-error tex-missing define! cs-cell i-escape-char
+  int-par cat-code)
 (import tex/mouth get-next back-list! back-token! macro-input! noexpand-input! input-file!)
 (import tex/scan get-x-token scan-int scan-internal scan-normal-dimen scan-left-brace scan-file-name
-        scan-eight-bit-int)
+        scan-eight-bit-int scan-font-ident)
+(import tex/tfm tfm-name tfm-size tfm-design-size)
 (import tex/arith scaled-string)
 (import x/core/doors int+ int- int/ int% int< int= char->int str-byte-ref str-byte-len str-byte-sub obj-same?)
 
@@ -69,7 +71,10 @@
     (match ((null? (cell-name cell)) (Bytes put-u8 w (cell-code cell)))
            ((obj-same? cell (tx t t-null-cs))
              (do (%put-escape! t w) (%put-str! w "csname") (%put-escape! t w) (%put-str! w "endcsname")))
-           (#t (do (%put-escape! t w) (%put-str! w (cell-name cell)))))))
+           ; A name of one character is written from the character: the
+           ; null character is no string.
+           (#t (do (%put-escape! t w)
+                   (if (int< (cell-code cell) 0) (%put-str! w (cell-name cell)) (Bytes put-u8 w (cell-code cell))))))))
 
 (def cs-string (fn (_ t cell) ((fn (_ w) (cs-write! t w cell) (%w-string w)) (Bytes writer))))
 
@@ -272,20 +277,44 @@
     (def brace (first (rest (rest head))))
     (List reverse (if (null? brace) body (pair brace body)))))
 
-; Glue G as TeX prints it (tex.web 177-178).
+; The token list TOKS as TeX shows it, a string: a control sequence with
+; its escape and a space after it, unless its name is one character that
+; is not a letter; a character as itself, and one that marks a macro's
+; parameter twice (tex.web 262, 292-294).
+(def tokens-string
+  (fn (_ t toks)
+    (def w (Bytes writer))
+    ((fn (self l)
+       (unless (null? l)
+         (do ((fn (_ tok)
+                (match ((number? tok)
+                         ((fn (_ c) (Bytes put-u8 w c) (when (int= (int/ tok 256) 6) (Bytes put-u8 w c)))
+                          (int% tok 256)))
+                       ((null? (cell-name tok)) (Bytes put-u8 w (cell-code tok)))
+                       (#t (do (cs-write! t w tok)
+                               (when (if (int< (cell-code tok) 0) #t (int= (cat-code t (cell-code tok)) c-letter))
+                                 (Bytes put-u8 w 32))))))
+              (first l))
+             (self (rest l)))))
+     toks)
+    (if (int= (Bytes size w) 0) "" (%w-string w))))
+
+; Glue G as TeX prints it, in UNIT: pt, or mu for math glue (tex.web
+; 177-178).
 (def %spec-string
-  (fn (_ g)
+  (fn (_ g unit)
     (def part
       (fn (_ word amount order)
         (match ((int= amount 0) "")
                (#t (Str8 append word (scaled-string amount)
-                                (match ((int= order 0) "pt") ((int= order 1) "fil") ((int= order 2) "fill") (#t "filll")))))))
-    (Str8 append (scaled-string (spec-width g)) "pt"
+                                (match ((int= order 0) unit) ((int= order 1) "fil") ((int= order 2) "fill") (#t "filll")))))))
+    (Str8 append (scaled-string (spec-width g)) unit
                  (part " plus " (spec-stretch g) (spec-stretch-order g))
                  (part " minus " (spec-shrink g) (spec-shrink-order g)))))
 
 ; The tokens \the makes of what follows it: the characters of an internal
-; quantity's value, or a token list itself (tex.web 465).
+; quantity's value, a font's identifier, or a token list itself (tex.web
+; 465).
 (def the-toks
   (fn (_ t)
     (get-x-token t)
@@ -293,13 +322,14 @@
       (tex-missing t "TeX's words for what cannot follow \\the"))
     ((fn (_ got)
        (match
-         ((int= (first got) 3) (rest got))
+         ((int= (first got) 5) (rest got))
+         ((int= (first got) 4) (list ((tx t t-font-ids) get (rest got))))
          (#t
            ((fn (_ w)
               (%put-str! w
                 (match ((int= (first got) 0) (Str8 str (rest got)))
                        ((int= (first got) 1) (Str8 append (scaled-string (rest got)) "pt"))
-                       (#t (%spec-string (rest got)))))
+                       (#t (%spec-string (rest got) (if (int= (first got) 3) "mu" "pt")))))
               (%str-toks w))
             (Bytes writer)))))
      (scan-internal t))))
@@ -315,7 +345,18 @@
            ((int= c 2)
              (do (get-next t)
                  (if (null? (tx t t-cs)) (Bytes put-u8 w (tx t t-chr)) (cs-write! t w (tx t t-cs)))))
-           (#t (tex-missing t "\\meaning, \\fontname and \\jobname")))
+           ; A font's name, and its size when that is not the size it was
+           ; designed at (tex.web 472).
+           ((int= c 4)
+             ((fn (_ f)
+                (match ((int= f 0) (%put-str! w "nullfont"))
+                       (#t ((fn (_ font)
+                              (%put-str! w (tfm-name font))
+                              (unless (int= (tfm-size font) (tfm-design-size font))
+                                (%put-str! w (Str8 append " at " (scaled-string (tfm-size font)) "pt"))))
+                            ((tx t t-fonts) get f)))))
+              (scan-font-ident t)))
+           (#t (tex-missing t "\\meaning and \\jobname")))
     (back-list! t (%str-toks w))))
 
 ; \csname: the characters up to \endcsname name a control sequence, which
@@ -535,4 +576,4 @@
                (#t (%start-input t))))
       (#t (tex-missing t "marks")))))
 
-(provide tex/expand tex-expand scan-toks cs-write! cs-string)
+(provide tex/expand tex-expand scan-toks cs-write! cs-string tokens-string)

@@ -23,7 +23,8 @@
 (import x/codec/bytes)
 (import tex/mouth line-source string-source input-file! line-number input-close!)
 (import tex/build tex-new tex-run!)
-(import x/core/doors int= int< char->int str-byte-ref str-byte-len)
+(import tex/vec vref vset!)
+(import x/core/doors int+ int= int< char->int str-byte-ref str-byte-len str-byte-sub)
 
 (def tex-version "0.1.0")
 
@@ -85,10 +86,48 @@
            (#t (self (rest l)))))
        (if (if (int< 0 (str-byte-len path)) (int= 47 (char->int (str-byte-ref path 0))) #f) (list "") folders)))))
 
+; The folders a file to \input is looked for in after FOLDERS: the
+; bundle's own, where plain.tex is.
+(def %with-inputs
+  (fn (_ folders)
+    ((fn (_ root) (List append folders (if (null? root) () (list (Str8 append root "/resources/tex/")))))
+     (guard (e ()) (Bundle root "tex")))))
+
 ; The folders a file to \input is looked for in, for the input at PATH:
-; beside it, then here.
+; beside it, then here, then the bundle's.
 (def %input-folders
-  (fn (_ path) ((fn (_ folder) (if (str=? folder "") (list "") (list folder ""))) (%folder path))))
+  (fn (_ path)
+    ((fn (_ folder) (%with-inputs (if (str=? folder "") (list "") (list folder "")))) (%folder path))))
+
+; What a run says on the terminal, as TeX lays it out, given to SAY a
+; piece at a time: the function a run is made with.  A message goes on
+; the line being written, after a space, when the line has room for it;
+; the words of \write have lines of their own; and a line holds 79
+; characters (tex.web 57-58, 1280, 1370).  Kind `end` only ends the line
+; being written.
+(def tex-terminal
+  (fn (_ say)
+    (def at (Vector of 0))
+    (fn (_ kind s)
+      (def w (Bytes writer))
+      (def line! (fn (_) (Bytes put-u8 w 10) (vset! 0 0 at)))
+      (match ((eq? kind (lit message))
+               (match ((int< 77 (int+ (vref 0 at) (str-byte-len s))) (line!))
+                      ((int< 0 (vref 0 at)) (do (Bytes put-u8 w 32) (vset! 0 (int+ 1 (vref 0 at)) at)))))
+             ((int< 0 (vref 0 at)) (line!)))
+      ((fn (self i)
+         (when (int< i (str-byte-len s))
+           (do ((fn (_ c)
+                  (match ((int= c 10) (line!))
+                         (#t (do (Bytes put-u8 w c)
+                                 (vset! 0 (int+ 1 (vref 0 at)) at)
+                                 (when (int= (vref 0 at) 79) (line!))))))
+                (char->int (str-byte-ref s i)))
+               (self (int+ i 1)))))
+       0)
+      (when (eq? kind (lit write)) (line!))
+      (unless (int= (Bytes size w) 0)
+        (say ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Bytes written w)))))))
 
 ; The run T obeys its input to \end: #t when a page was shipped.  The
 ; files it was reading are closed, and an error is raised with the line
@@ -106,13 +145,13 @@
            (#t (error (rest ended))))))
 
 ; The file at PATH set by a run that starts on DATE and finds fonts in
-; FOLDERS, its DVI bytes given to SINK a region at a time: #t when a page
-; was shipped.
+; FOLDERS, its DVI bytes given to SINK a region at a time and what it
+; says to TERMINAL: #t when a page was shipped.
 (def tex-file
-  (fn (_ path folders date sink)
+  (fn (_ path folders date sink terminal)
     (def fd (File open path (lit rdonly)))
     (when (< fd 0) (Err raise (lit io) "I can't find file" path))
-    (def t (tex-new (tex-font-finder folders) date sink (tex-input-opener (%input-folders path))))
+    (def t (tex-new (tex-font-finder folders) date sink (tex-input-opener (%input-folders path)) terminal))
     (input-file! t (line-source fd) (fn (_) (File close fd)))
     (def ended (guard (e (pair (lit failed) e)) (pair (lit ran) (%obey t path))))
     (match ((eq? (first ended) (lit ran)) (rest ended))
@@ -124,18 +163,31 @@
 (def tex-dvi
   (fn (_ path date)
     (def w (Bytes writer))
-    (match ((tex-file path (%font-folders path) date (fn (_ r) (Bytes put w r))) (Bytes written w))
+    (match ((tex-file path (%font-folders path) date (fn (_ r) (Bytes put w r)) (fn (_ kind s) ())) (Bytes written w))
            (#t ()))))
 
 ; And for the string TEXT, its lines read as a file's are.  A file it
-; inputs is looked for here.
+; inputs is looked for here, then in the bundle.
 (def tex-text
   (fn (_ text date)
     (def w (Bytes writer))
-    (def t (tex-new (tex-font-finder (%with-fonts ())) date (fn (_ r) (Bytes put w r)) (tex-input-opener (list ""))))
+    (def t (tex-new (tex-font-finder (%with-fonts ())) date (fn (_ r) (Bytes put w r))
+                    (tex-input-opener (%with-inputs (list ""))) (fn (_ kind s) ())))
     (input-file! t (string-source text) (fn (_) ()))
     (match ((%obey t ()) (Bytes written w))
            (#t ()))))
+
+; What the run of the string TEXT says on the terminal, a string.
+(def tex-said
+  (fn (_ text date)
+    (def w (Bytes writer))
+    (def t (tex-new (tex-font-finder (%with-fonts ())) date (fn (_ r) ())
+                    (tex-input-opener (%with-inputs (list "")))
+                    (tex-terminal (fn (_ s) (Bytes put w (list s 0 (str-byte-len s)))))))
+    (input-file! t (string-source text) (fn (_) ()))
+    (%obey t ())
+    (if (int= (Bytes size w) 0) ""
+        ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Bytes written w)))))
 
 ; ARGS, the command line after the launcher's options: the exit status.
 (def tex-main
@@ -163,16 +215,20 @@
                     (Err raise (lit io) "I can't write on file" out)))
                 (Bytes copy r))
                (%set-rest! file (+ (rest file) (Bytes length r)))))
-           (guard (e (do (%say 2 (Str8 append (if (Err err? e) (e msg) "x-tex: the run failed") "\n")) 1))
+           (def terminal (tex-terminal (fn (_ s) (%say 1 s))))
+           (guard (e (do (terminal (lit end) "")
+                         (%say 2 (Str8 append (if (Err err? e) (e msg) "x-tex: the run failed") "\n"))
+                         1))
              ((fn (_ pages?)
                 (unless (< (first file) 0) (File close (first file)))
+                (terminal (lit end) "")
                 (%say 1 (if pages? (Str8 append "Output written on " out " (" (Str8 str (rest file)) " bytes).\n")
                             "No pages of output.\n"))
                 0)
-              (tex-file path (%font-folders path) (Date local (Sys now)) sink))))
+              (tex-file path (%font-folders path) (Date local (Sys now)) sink terminal))))
          (if (if (%file? (first files)) #f (%file? (Str8 append (first files) ".tex")))
              (Str8 append (first files) ".tex")
              (first files)))))))
 
-(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-text tex-font-finder
-         tex-input-opener)
+(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-text tex-said tex-font-finder
+         tex-input-opener tex-terminal)

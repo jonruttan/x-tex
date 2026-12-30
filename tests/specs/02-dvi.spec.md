@@ -86,3 +86,15 @@ TeX (tests/fixtures/mk.sh, `tex -ini`), and the input sets \year, \month,
 ```
 ---
     (3004 #t)
+
+## plain TeX
+
+### plain.tex read whole, then boxes built with its macros: its fonts and \/, \TeX, \line and its kin, \strut, the skips, \newcount and its kin, \newif, \loop, \magnification, the rule on a box too full, \badness, \uppercase and \lowercase, \afterassignment, \aftergroup, \futurelet, \penalty, \unskip, \unkern, \unpenalty and what \lastskip, \lastkern, \lastpenalty and \lastbox find, \fontdimen, \hyphenchar, \skewchar, \fontname, a font's identifier from \the, the math families' fonts, the code tables, math glue, \indent, \ignorespaces, \inputlineno, \phantom, \smash, \vglue, \openup and \obeyspaces
+
+```tex
+(def made (tex-dvi "tests/fixtures/plainuse.tex" ()))
+(def want (Bytes of-file "tests/fixtures/plainuse.dvi"))
+(write (list (Bytes length made) (Bytes same? made want)))
+```
+---
+    (2360 #t)
