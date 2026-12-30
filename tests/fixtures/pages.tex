@@ -1,0 +1,23 @@
+\input plain
+\year=2026 \month=12 \day=30 \time=0
+\def\body{The page builder moves what waits on the main vertical list to the
+current page, a line at a time, and weighs each place the page might end.
+When the page is full the best of those places is taken, and the rest waits
+for the next page. }
+\def\five{\body\body\body\body\body\par}
+\vsize=3in \hsize=4in \headline={\tenrm page \folio\hfil goal \the\pagegoal}
+\footline={\hfil\tenit\the\outputpenalty, \the\deadcycles, \the\pagetotal\hfil}
+\five \hrule \five \eject
+\pageno=-7 \body \the\pagegoal, \the\pagetotal, \the\pagestretch, \the\pageshrink, \the\pagedepth\par
+\vfill \hbox{a box \the\lastpenalty\ on the page}\kern 3pt \hbox{another}\kern 5pt
+\vskip 1pt plus 2pt minus 1pt \penalty 50
+\setbox0\hbox{\the\lastpenalty, \the\lastkern, \the\lastskip}\box0
+\vskip 0pt plus 1fil \the\pagefilstretch, \the\pagestretch \par \pagegoal=2in \body\par
+\break
+\raggedbottom \topskip=20pt plus 3pt \maxdepth=1pt \five\five
+\vrule height 10pt depth 6pt width 1pt \par \nobreak \vskip 1in \five
+\nopagenumbers \parskip=3pt plus 1pt minus 1pt
+\five \penalty-200 \body\par \penalty-200 \body\par \penalty 10000 \vskip 3in \body\par
+\topskip=0pt \vglue 1in \centerline{a line}\vfil\supereject
+\moveright 1in \vbox{\hsize 2in \five} \kern 2in \five
+\bye

@@ -20,12 +20,14 @@
   spec-stretch spec-shrink spec-stretch-order spec-shrink-order spec-zero prepare-mag!
   c-toks-register c-assign-toks t-naming c-set-aux c-set-box-dimen t-boxes c-math-given
   c-last-item c-assign-mu-glue c-assign-font-dimen c-assign-font-int c-def-family t-fams
-  t-font-ids t-font-ints code-of t-last-badness c-set-prev-graf c-set-shape t-par-shape t-fonts
-  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-align t-nest t-font-glue tx tx! cell-value
-  cell-name cell-code tex-error tex-missing i-mag i-escape-char int-par)
+  t-font-ids t-font-ints code-of t-last-badness c-set-prev-graf c-set-shape t-par-shape
+  c-set-page-dimen c-set-page-int t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-align
+  t-nest t-font-glue tx tx! cell-value cell-name cell-code tex-error tex-missing i-mag
+  i-escape-char int-par)
 (import tex/arith xn-over-d round-decimals nx-plus-y)
 (import tex/tfm tfm-params tfm-params!)
 (import tex/box node-kind n-glue n-kern n-penalty)
+(import tex/page page-last page-dimen page-dead-cycles page-insert-penalties)
 (import tex/mouth get-next back-input! back-list! line-number)
 (import x/codec/bytes)
 (import x/core/doors int+ int- int* int/ int% int< int= char->int str-byte-ref str-byte-len str-byte-sub)
@@ -176,15 +178,24 @@
            ; What the list being built ends with: \lastpenalty, \lastkern
            ; and \lastskip are nothing when it ends with something else.
            ; Then \inputlineno and \badness (tex.web 424).
+           ; On the page itself, when nothing waits to go on it, they are
+           ; of what last went.
            ((int= cmd c-last-item)
-             ((fn (_ which tail)
+             ((fn (_ which tail page?)
                 (def kind (if (null? tail) -1 (node-kind tail)))
-                (match ((int= which 0) (pair 0 (if (int= kind n-penalty) (vref 1 tail) 0)))
+                (match ((int= which 3) (pair 0 (line-number t)))
+                       ((int< 3 which) (pair 0 (tx t t-last-badness)))
+                       (page? ((fn (_ last) (pair which (if (null? last) spec-zero last))) (page-last t which)))
+                       ((int= which 0) (pair 0 (if (int= kind n-penalty) (vref 1 tail) 0)))
                        ((int= which 1) (pair 1 (if (int= kind n-kern) (vref 1 tail) 0)))
-                       ((int= which 2) (pair 2 (if (int= kind n-glue) (vref 1 tail) spec-zero)))
-                       ((int= which 3) (pair 0 (line-number t)))
-                       (#t (pair 0 (tx t t-last-badness)))))
-              (tx t t-chr) ((fn (_ l) (if (null? l) () (first l))) (vref 1 (first (tx t t-nest))))))
+                       (#t (pair 2 (if (int= kind n-glue) (vref 1 tail) spec-zero)))))
+              (tx t t-chr) ((fn (_ l) (if (null? l) () (first l))) (vref 1 (first (tx t t-nest))))
+              (if (int= 1 (vref 0 (first (tx t t-nest)))) (null? (vref 1 (first (tx t t-nest)))) #f)))
+           ; The page's dimensions, \deadcycles and \insertpenalties
+           ; (tex.web 419, 421).
+           ((int= cmd c-set-page-dimen) (pair 1 (page-dimen t (tx t t-chr))))
+           ((int= cmd c-set-page-int)
+             (pair 0 (if (int= 0 (tx t t-chr)) (page-dead-cycles t) (page-insert-penalties t))))
            ; \wd, \ht and \dp of a box register, nothing when it is void.
            ((int= cmd c-set-box-dimen)
              ((fn (_ which)

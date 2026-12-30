@@ -179,13 +179,21 @@ was met on.
 ---
     ("! A <box> was supposed to be here.\nl.1" "! Incompatible list can't be unboxed.\nl.1" "! Improper \\prevdepth.\nl.1" "! Bad space factor (0).\nl.1")
 
-### a box on the page with no \shipout waits for the page builder
+### the page builder: \box255 in use when a page is ready, an output routine that leaves it full, output routines that ship nothing, \end in a box, glue on the page that shrinks without limit, and what waits for a later part of x-tex
 
 ```tex
-(write (guard (e (e msg)) (tex-text "\\catcode`\\{=1 \\catcode`\\}=2 \\hbox{}" ())))
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
+(write (list (run "\\setbox255\\hbox{}\\hbox{}\\penalty-10000")
+             (run "\\output={\\relax}\\hbox{}\\penalty-10000")
+             (run "\\maxdeadcycles=2 \\output={\\unvbox255 \\penalty-10000}\\hbox{}\\penalty-10000")
+             (run "\\setbox0\\vbox{\\end}")
+             (run "\\hbox{}\\vskip 0pt minus 1fil \\hbox{}\\penalty0")
+             (run "\\insert100{}")
+             (run "\\mark{}")
+             (run "\\setbox0\\hbox{\\vadjust{}}")))
 ```
 ---
-    "! x-tex does not yet have the page builder.\nl.1"
+    ("! \\box255 is not void.\nl.1" "! Output routine didn't use all of \\box255.\nl.1" "! Output loop---2 consecutive dead cycles.\nl.1" "! You can't use `\\end' in internal vertical mode.\nl.1" "! Infinite glue shrinkage found on current page.\nl.1" "! x-tex does not yet have insertions.\nl.1" "! x-tex does not yet have marks.\nl.1" "! x-tex does not yet have \\vadjust.\nl.1")
 
 ## codes, fonts and math glue
 
@@ -261,11 +269,10 @@ was met on.
 ```tex
 (def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
 (write (list (run "\\special{x}")
-             (run "\\setbox0\\vsplit0 to 1pt")
-             (run "\\noindent")))
+             (run "\\setbox0\\vsplit0 to 1pt")))
 ```
 ---
-    ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1" "! x-tex does not yet have \\vsplit.\nl.1" "! x-tex does not yet have the page builder.\nl.1")
+    ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1" "! x-tex does not yet have \\vsplit.\nl.1")
 
 ## paragraphs
 
