@@ -140,6 +140,20 @@ was met on.
 ---
     ("! Incompatible magnification (1500);\n the previous value will be retained (2000).\nl.1" "! Improper `at' size (0.0pt), replaced by 10pt.\nl.1" "! Missing = inserted for \\ifdim.\nl.1")
 
+## files and token lists
+
+### a file that is not there, an error inside a file read by \input, and a token list where a number is wanted
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text text ()))))
+(write (list (run "\\relax\n\\input nosuch ")
+             (run "\\input nosuch.txt ")
+             (run "\\input tests/fixtures/input/bad ")
+             (run "\\count1=\\toks0 ")))
+```
+---
+    ("! I can't find file `nosuch.tex'.\nl.2" "! I can't find file `nosuch.txt'.\nl.1" "! Undefined control sequence.\nl.2" "! Missing number, treated as zero.\nl.1")
+
 ## a string set
 
 ### tex-text sets a string as tex-dvi sets a file

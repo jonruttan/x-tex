@@ -17,8 +17,9 @@
   c-relax c-left-brace c-right-brace c-spacer c-other-char c-min-internal c-char-given
   c-assign-int c-def-code c-max-internal c-max-command c-register t-expand tick! cs-token? tok<?
   c-assign-dimen c-assign-glue t-radix registers spec-make spec-width spec-stretch spec-shrink
-  spec-stretch-order spec-shrink-order prepare-mag! t-fonts t-cur-font t-cmd t-chr t-cs t-tok
-  t-align tx tx! cell-value cell-code tex-error tex-missing i-mag int-par cat-code sf-code)
+  spec-stretch-order spec-shrink-order prepare-mag! c-toks-register c-assign-toks t-naming
+  t-fonts t-cur-font t-cmd t-chr t-cs t-tok t-align tx tx! cell-value cell-code tex-error
+  tex-missing i-mag int-par cat-code sf-code)
 (import tex/arith xn-over-d round-decimals nx-plus-y)
 (import tex/tfm tfm-param)
 (import tex/mouth get-next back-input! back-list!)
@@ -99,13 +100,15 @@
   (fn (_ t) (if (int< (tx t t-cmd) c-min-internal) #f (not (int< c-max-internal (tx t t-cmd))))))
 
 ; The internal quantity the token last read names, (LEVEL . VALUE): level
-; 0 a whole number, 1 a dimension, 2 glue (tex.web 413).
+; 0 a whole number, 1 a dimension, 2 glue, 3 a token list (tex.web 413).
 (def scan-internal
   (fn (_ t)
     (def cmd (tx t t-cmd))
     (match ((int= cmd c-assign-int) (pair 0 (cell-value (tx t t-chr))))
            ((int= cmd c-assign-dimen) (pair 1 (cell-value (tx t t-chr))))
            ((int= cmd c-assign-glue) (pair 2 (cell-value (tx t t-chr))))
+           ((int= cmd c-assign-toks) (pair 3 (cell-value (tx t t-chr))))
+           ((int= cmd c-toks-register) (pair 3 (cell-value (vref (scan-eight-bit-int t) (registers t 3)))))
            ((int= cmd c-char-given) (pair 0 (tx t t-chr)))
            ((int= cmd c-register)
              ((fn (_ kind) (pair kind (cell-value (vref (scan-eight-bit-int t) (registers t kind))))) (tx t t-chr)))
@@ -121,7 +124,8 @@
 (def %internal-to
   (fn (_ t level)
     ((fn (_ got)
-       (match ((if (int= (first got) 2) (int< level 2) #f) (pair (if (int< level 1) 0 1) (spec-width (rest got))))
+       (match ((if (int= (first got) 3) (int< level 3) #f) (tex-error t "Missing number, treated as zero"))
+              ((if (int= (first got) 2) (int< level 2) #f) (pair (if (int< level 1) 0 1) (spec-width (rest got))))
               ((if (int= (first got) 1) (int< level 1) #f) (pair 0 (rest got)))
               (#t got)))
      (scan-internal t))))
@@ -341,7 +345,7 @@
              (match ((int= (first got) 2) (pair #t (if negative? (spec-negate (rest got)) (rest got))))
                     ((int= (first got) 1) (pair #f (if negative? (int- 0 (rest got)) (rest got))))
                     (#t (pair #f (first (scan-dimen t #f (if negative? (int- 0 (rest got)) (rest got))))))))
-           (scan-internal t)))
+           (%internal-to t 2)))
         (#t
           (do (back-input! t)
               ((fn (_ v) (pair #f (if negative? (int- 0 v) v))) (scan-normal-dimen t))))))
@@ -354,12 +358,14 @@
          (if (scan-keyword t "plus") (scan-dimen t #t ()) (pair 0 0)))))))
 
 ; A file's name: the characters up to a space, or to a token that is not
-; a character (tex.web 526).
+; a character (tex.web 526).  While it is read the run says so, for an
+; \input met then does not start (tex.web 378).
 (def scan-file-name
   (fn (_ t)
+    (tx! t t-naming #t)
     (get-non-blank t)
     (def w (Bytes writer))
-    (def name (fn (_) (Bytes put-u8 w 0) (first (Bytes written w))))
+    (def name (fn (_) (tx! t t-naming #f) (Bytes put-u8 w 0) (first (Bytes written w))))
     ((fn (self)
        (match
          ((if (int< c-other-char (tx t t-cmd)) #t (not (null? (tx t t-cs)))) (do (back-input! t) (name)))

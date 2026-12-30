@@ -42,7 +42,8 @@
 (def c-prefix 93) (def c-let 94) (def c-shorthand-def 95) (def c-def 97)
 (def c-max-command 100) (def c-undefined-cs 101)
 ; What the reader expands: at these a token is not a command to obey.
-(def c-expand-after 102) (def c-no-expand 103) (def c-if-test 105) (def c-fi-or-else 106)
+(def c-expand-after 102) (def c-no-expand 103) (def c-input 104) (def c-if-test 105) (def c-fi-or-else 106)
+(def c-toks-register 71) (def c-assign-toks 72)
 (def c-cs-name 107) (def c-convert 108) (def c-the 109) (def c-call 111)
 
 ; In a macro's token list a parameter of its text is the token of command
@@ -86,7 +87,12 @@
 (def t-skip-regs 31) ; the \skip registers
 (def t-radix 32)     ; 10 when the number last read was written in decimal digits
 (def t-mag-set 33)   ; the magnification once it has been used, else 0
-(def t-slots 34)
+(def t-toks 34)      ; the token list parameters
+(def t-toks-regs 35) ; the \toks registers
+(def t-open-input 36) ; the function that opens a file to \input by its path
+(def t-force-eof 37) ; whether \endinput has said the file being read ends with its line
+(def t-naming 38)    ; whether a file's name is being read
+(def t-slots 39)
 
 (def tx (fn (_ t k) (obj-ref t (int+ k 1))))
 (def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
@@ -262,10 +268,20 @@
 (def dimen-par (fn (_ t n) (cell-value (vref n (tx t t-dimens)))))
 (def glue-par (fn (_ t n) (cell-value (vref n (tx t t-glues)))))
 
-; The registers of kind KIND: 0 \count, 1 \dimen, 2 \skip.
+; The registers of kind KIND: 0 \count, 1 \dimen, 2 \skip, 3 \toks.
 (def registers
   (fn (_ t kind)
-    (tx t (match ((int= kind 0) t-counts) ((int= kind 1) t-dimen-regs) (#t t-skip-regs)))))
+    (tx t (match ((int= kind 0) t-counts) ((int= kind 1) t-dimen-regs) ((int= kind 2) t-skip-regs)
+                 (#t t-toks-regs)))))
+
+; The token list parameters, in the order of tex.web 230.
+(def %toks-names
+  (list "output" "everypar" "everymath" "everydisplay" "everyhbox" "everyvbox" "everyjob" "everycr"
+        "errhelp"))
+(def k-output 0) (def k-every-hbox 4)
+
+; The cell of token list parameter N; its value is a list of tokens.
+(def toks-cell (fn (_ t n) (vref n (tx t t-toks))))
 
 ; --- glue --------------------------------------------------------------------
 ; Glue is a vector (WIDTH STRETCH SHRINK STRETCH-ORDER SHRINK-ORDER), the
@@ -299,9 +315,12 @@
 ; ignored and the delete that is invalid; the capitals' space factor 999;
 ; the parameters 0 but a few.  FIND-FONT answers the bytes of a font's TFM
 ; file from its name, a region, or nil.  DATE is the time the run began,
-; an alist of year, month, day, hour and minute.
+; an alist of year, month, day, hour and minute.  OPEN-INPUT opens the
+; file at a path to be read: (SOURCE . CLOSE), a function that answers its
+; lines as the mouth wants them and one that closes it, or nil when there
+; is no such file.
 (def tex-make
-  (fn (_ find-font date)
+  (fn (_ find-font date open-input)
     (def t (Vector make t-slots ()))
     (def letter? (fn (_ c) (if (int< 64 c) (if (int< c 91) #t (if (int< 96 c) (int< c 123) #f)) #f)))
     (tx! t t-cats
@@ -336,6 +355,11 @@
     (tx! t t-skip-regs (Vector build 256 (fn (_ n) (cell-make 1 0 spec-zero () -1))))
     (tx! t t-radix 0)
     (tx! t t-mag-set 0)
+    (tx! t t-toks (table %toks-names c-assign-toks ()))
+    (tx! t t-toks-regs (Vector build 256 (fn (_ n) (cell-make 1 0 () () -1))))
+    (tx! t t-open-input open-input)
+    (tx! t t-force-eof #f)
+    (tx! t t-naming #f)
     (tx! t t-counts (Vector build 256 (fn (_ n) (cell-make 1 0 0 () -1))))
     (tx! t t-frozen-relax (cell-make 1 c-relax 256 "relax" -1))
     (def field (fn (_ k) (if (null? date) 0 (Assoc get k date))))
@@ -368,7 +392,8 @@
   c-hskip c-kern c-assign-dimen c-assign-glue t-dimens t-glues t-dimen-regs t-skip-regs t-radix
   t-mag-set d-hfuzz d-overfull-rule g-space-skip g-xspace-skip dimen-par glue-par registers
   spec-make spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order spec-zero
-  prepare-mag!
+  prepare-mag! c-input c-toks-register c-assign-toks t-toks t-toks-regs t-open-input t-force-eof
+  t-naming k-output k-every-hbox toks-cell
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing

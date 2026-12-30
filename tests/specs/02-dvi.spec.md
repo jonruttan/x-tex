@@ -62,3 +62,15 @@ TeX (tests/fixtures/mk.sh, `tex -ini`), and the input sets \year, \month,
 ```
 ---
     (1912 #t)
+
+## files and token lists
+
+### \input of a file beside the input, one inside another, a name with and without an ending, an empty file, \endinput, a file read with no \endlinechar, \toks and \toksdef, the token list parameters, \the of them inside \edef, and \everyhbox
+
+```tex
+(def made (tex-dvi "tests/fixtures/input.tex" ()))
+(def want (Bytes of-file "tests/fixtures/input.dvi"))
+(write (list (Bytes length made) (Bytes same? made want)))
+```
+---
+    (1052 #t)

@@ -17,6 +17,7 @@ trap 'rm -rf "$work"' EXIT
 [ $# -gt 0 ] || set -- $(cd "$here" && ls *.tex | sed 's/\.tex$//')
 for name; do
 	cp "$here/$name.tex" "$work/"
+	[ -d "$here/$name" ] && cp -R "$here/$name" "$work/"
 	(cd "$work" && tex -ini -interaction=batchmode "$name.tex" >/dev/null) || {
 		cat "$work/$name.log" >&2
 		exit 1
