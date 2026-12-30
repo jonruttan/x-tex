@@ -58,6 +58,15 @@
 (def disc-node (fn (_ pre post replace) (Vector of n-disc pre post replace)))
 (def glue-spec (fn (_ width stretch shrink) (Vector of width stretch shrink 0 0)))
 (def glue-node (fn (_ spec) (Vector of n-glue spec 0)))
+; Glue filled with leaders: KIND is 1 for \leaders, 2 for \cleaders and 3
+; for \xleaders, and BOX the box or rule that fills it (tex.web 149).
+(def leader-node (fn (_ spec kind box) (Vector of n-glue spec kind box)))
+; X, or what glue node N's leaders measure in SLOT when that is more:
+; a box is as high, as deep and as wide as the leaders in it (tex.web
+; 656, 671).
+(def %over
+  (fn (_ x n slot)
+    (if (int= 0 (vref 2 n)) x ((fn (_ m) (if (int< x m) m x)) (vref slot (vref 3 n))))))
 ; A rule has a box's first slots, so its size is read as a box's is.
 (def rule-node (fn (_ width depth height) (Vector of n-rule width depth height)))
 ; A penalty says how bad a place is to break at; in a box it takes no room.
@@ -192,7 +201,7 @@
                   ((int= kind n-kern) (self (rest l) (int+ w (vref 1 n)) h d))
                   ((int= kind n-glue)
                     (do (%total! (vref 1 n) stretch shrink)
-                        (self (rest l) (int+ w (spec-width (vref 1 n))) h d)))
+                        (self (rest l) (int+ w (spec-width (vref 1 n))) (%over h n 3) (%over d n 2))))
                   ((int< kind 3)
                     ((fn (_ s)
                        (self (rest l) (int+ w (box-width n))
@@ -240,7 +249,7 @@
                      (int+ (box-width n) (%shift n))))
                   ((int= kind n-glue)
                     (do (%total! (vref 1 n) stretch shrink)
-                        (self (rest l) (int+ x (int+ d (spec-width (vref 1 n)))) 0 w)))
+                        (self (rest l) (int+ x (int+ d (spec-width (vref 1 n)))) 0 (%over w n 1))))
                   ((int= kind n-kern) (self (rest l) (int+ x (int+ d (vref 1 n))) 0 w))
                   ((int= kind n-penalty) (self (rest l) x d w))
                   ((int< kind 6) (self (rest l) x d w))
@@ -288,6 +297,91 @@
 (def %box-out
   (fn (_ t box h v s) (if (int= (node-kind box) n-vlist) (%vlist-out t box h v s) (%hlist-out t box h v s))))
 
+; Where the first of the leaders goes in glue that begins at AT and is
+; ROOM long, the leaders each SIZE long, and how far apart they are:
+; (START . BETWEEN).  \leaders are where they would be had they been
+; laid from the box's EDGE on, \cleaders are packed in the middle, and
+; \xleaders are spread evenly, the room left over between them and at
+; both ends (tex.web 627).
+(def %leader-places
+  (fn (_ kind at edge room size)
+    ((fn (_ count left)
+       (match
+         ((int= kind 1)
+           ((fn (_ x) (pair (if (int< x at) (int+ x size) x) 0))
+            (int+ edge (int* size (int/ (int- at edge) size)))))
+         ((int= kind 2) (pair (int+ at (int/ left 2)) 0))
+         (#t
+           ((fn (_ between) (pair (int+ at (int/ (int- left (int* (int- count 1) between)) 2)) between))
+            (int/ left (int+ count 1))))))
+     (int/ room size) (int% room size))))
+
+; The leaders of glue node G, which is WD wide in the horizontal box BOX
+; and begins at AT, are written out: a rule fills the glue, and a box is
+; repeated as often as it fits.  The 10 units more are TeX's allowance
+; for the rounding of the glue (tex.web 626-628).
+(def %hleaders!
+  (fn (_ t box g wd at h v s)
+    (def d (tx t t-dvi))
+    (def lead (vref 3 g))
+    (match
+      ((int= (node-kind lead) n-rule)
+        ((fn (_ ht dp)
+           (when (if (int< 0 (int+ ht dp)) (int< 0 wd) #f)
+             (do (dvi-synch-h! d at)
+                 (dvi-synch-v! d (int+ v dp))
+                 (dvi-rule! d #t (int+ ht dp) wd))))
+         (if (int= (box-height lead) rule-running) (box-height box) (box-height lead))
+         (if (int= (box-depth lead) rule-running) (box-depth box) (box-depth lead))))
+      ((if (int< 0 (box-width lead)) (int< 0 wd) #f)
+        ((fn (_ size end)
+           ((fn (_ places)
+              ((fn (self x)
+                 (unless (int< end (int+ x size))
+                   (do (dvi-synch-v! d (int+ v (box-shift lead)))
+                       (dvi-synch-h! d x)
+                       ((fn (_ place)
+                          (%box-out t lead x (int+ v (box-shift lead)) (int+ s 1))
+                          (dvi-place! d place))
+                        (dvi-place d))
+                       (self (int+ (int+ x size) (rest places))))))
+               (first places)))
+            (%leader-places (vref 2 g) at h (int+ wd 10) size)))
+         (box-width lead) (int+ at (int+ wd 10))))
+      (#t ()))))
+
+; The leaders of glue node G, which is HT high in the vertical box BOX
+; and begins at AT, the box's left edge at H and its top at TOP (tex.web
+; 635-637).
+(def %vleaders!
+  (fn (_ t box g ht at h top s)
+    (def d (tx t t-dvi))
+    (def lead (vref 3 g))
+    (match
+      ((int= (node-kind lead) n-rule)
+        ((fn (_ wd)
+           (when (if (int< 0 ht) (int< 0 wd) #f)
+             (do (dvi-synch-h! d h)
+                 (dvi-synch-v! d (int+ at ht))
+                 (dvi-rule! d #f ht wd))))
+         (if (int= (box-width lead) rule-running) (box-width box) (box-width lead))))
+      ((if (int< 0 (int+ (box-height lead) (box-depth lead))) (int< 0 ht) #f)
+        ((fn (_ size end)
+           ((fn (_ places)
+              ((fn (self y)
+                 (unless (int< end (int+ y size))
+                   (do (dvi-synch-h! d (int+ h (box-shift lead)))
+                       (dvi-synch-v! d (int+ y (box-height lead)))
+                       ((fn (_ place)
+                          (%box-out t lead (int+ h (box-shift lead)) (int+ y (box-height lead)) (int+ s 1))
+                          (dvi-place! d place))
+                        (dvi-place d))
+                       (self (int+ (int+ y size) (rest places))))))
+               (first places)))
+            (%leader-places (vref 2 g) at top (int+ ht 10) size)))
+         (int+ (box-height lead) (box-depth lead)) (int+ at (int+ ht 10))))
+      (#t ()))))
+
 ; The horizontal box BOX written out with its left edge at H and its
 ; baseline at V, S boxes deep (tex.web 619-625).
 (def %hlist-out
@@ -313,7 +407,9 @@
                  (vref 1 n) (vref 2 n)))
               ((int= kind n-kern) (self (rest l) (int+ at (vref 1 n)) given total))
               ((int= kind n-glue)
-                ((fn (_ got) (self (rest l) (int+ at (first got)) (first (rest got)) (first (rest (rest got)))))
+                ((fn (_ got)
+                   (unless (int= 0 (vref 2 n)) (%hleaders! t box n (first got) at h v s))
+                   (self (rest l) (int+ at (first got)) (first (rest got)) (first (rest (rest got)))))
                  (%glue-width (vref 1 n) sign order ratio given total)))
               ((int= kind n-rule)
                 ; A rule's height and depth are the box's where they were
@@ -360,7 +456,9 @@
             (match
               ((int= kind n-kern) (self (rest l) (int+ at (vref 1 n)) given total))
               ((int= kind n-glue)
-                ((fn (_ got) (self (rest l) (int+ at (first got)) (first (rest got)) (first (rest (rest got)))))
+                ((fn (_ got)
+                   (unless (int= 0 (vref 2 n)) (%vleaders! t box n (first got) at h (int- v (box-height box)) s))
+                   (self (rest l) (int+ at (first got)) (first (rest got)) (first (rest (rest got)))))
                  (%glue-width (vref 1 n) sign order ratio given total)))
               ((int= kind n-rule)
                 ((fn (_ thick wd)
@@ -416,6 +514,6 @@
     (dvi-end-page! d)))
 
 (provide tex/box n-hlist n-vlist n-rule n-ligature n-glue n-kern n-char node-kind char-node ligature-node
-         kern-node glue-spec glue-node rule-node rule-running box-width box-depth box-height box-shift n-penalty penalty-node null-box
+         kern-node glue-spec glue-node leader-node rule-node rule-running box-width box-depth box-height box-shift n-penalty penalty-node null-box
          box-list box-copy box-vtop! hpack vpack ship-out n-disc n-math explicit-kern-node disc-node badness
          n-ins n-mark n-adjust ins-node mark-node adjust-node box-migrate)

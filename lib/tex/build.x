@@ -59,7 +59,7 @@
 (import tex/box n-hlist n-vlist n-char n-ligature n-glue n-kern n-penalty node-kind char-node ligature-node kern-node
         glue-spec glue-node rule-node rule-running penalty-node null-box
         box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node
-        ins-node mark-node adjust-node box-migrate)
+        ins-node mark-node adjust-node box-migrate leader-node)
 (import tex/par line-break)
 (import tex/hyph hyph-ready? hyph-language hyph-pattern! hyph-exception!)
 (import tex/page page-make page-build! page-output-active! page-dead-cycles page-dead-cycles!
@@ -86,6 +86,9 @@
 ; %to-page out as a page.
 (def %box-flag 1073741824)
 (def %to-page 1073742336)
+; From %leaders it is what fills the glue to come: 0 more for \leaders,
+; 1 for \cleaders and 2 for \xleaders.
+(def %leaders 1073742337)
 
 ; A vertical list's depth so far when its next box is to be set close
 ; under the last, whatever \baselineskip says (tex.web 212).
@@ -285,6 +288,18 @@
 ; What waits on the outermost list moves to the page (tex.web 994).
 (def %build-page! (fn (_ t) (page-build! t (fn (_) (%output! t)))))
 
+
+; The glue \hfil, \hfill, \hss and \hfilneg add, by the command's number,
+; and with 4 the glue that follows \hskip (tex.web 1058-1060).
+(def %fil-glue (spec-make 0 65536 0 1 0))
+(def %fill-glue (spec-make 0 65536 0 2 0))
+(def %ss-glue (spec-make 0 65536 65536 1 1))
+(def %fil-neg-glue (spec-make 0 -65536 0 1 0))
+(def %hskip-glue
+  (fn (_ t which)
+    (match ((int= which 0) %fil-glue) ((int= which 1) %fill-glue) ((int= which 2) %ss-glue)
+           ((int= which 3) %fil-neg-glue) (#t (scan-glue t 2)))))
+
 ; The box BOX, or nil for a void one, is finished and goes WHERE it was
 ; bound (tex.web 1075).
 (def %box-end-with!
@@ -304,6 +319,13 @@
                (define-global! t (vref (int- n 256) (tx t t-boxes)) 0 box)))
          (int- where %box-flag)))
       ((null? box) ())
+      ; Leaders are the box or rule of the glue that follows them, which
+      ; is to be glue of the list they are in (tex.web 1078).
+      ((int< %to-page where)
+        (do (get-non-blank-non-relax t)
+            (if (if (int= (tx t t-cmd) c-vskip) (%vertical? t) (if (int= (tx t t-cmd) c-hskip) (not (%vertical? t)) #f))
+                (%append! t (leader-node (%hskip-glue t (tx t t-chr)) (int+ 1 (int- where %leaders)) box))
+                (tex-error t "Leaders not followed by proper glue"))))
       (#t (do (ship-out t box) (page-dead-cycles! t 0))))))
 (def %box-end! (fn (_ t where box) (%box-end-with! t where box ())))
 
@@ -367,8 +389,11 @@
 (def %scan-box!
   (fn (_ t where)
     (get-non-blank-non-relax t)
-    (unless (int= (tx t t-cmd) c-make-box) (tex-error t "A <box> was supposed to be here"))
-    (%begin-box! t where)))
+    (match ((int= (tx t t-cmd) c-make-box) (%begin-box! t where))
+           ; Leaders may be a rule (tex.web 1084).
+           ((if (int< %to-page where) (if (int= (tx t t-cmd) c-hrule) #t (int= (tx t t-cmd) c-vrule)) #f)
+             (%box-end! t where (%rule-spec t (int= (tx t t-cmd) c-vrule))))
+           (#t (tex-error t "A <box> was supposed to be here")))))
 
 ; A rule, with the sizes that follow it by name.  What is not named is
 ; four tenths of a point thick and runs the length of the box the rule
@@ -874,18 +899,6 @@
                                    (spec-stretch-order old) (spec-shrink-order old)))))
            (scan-int t)))))))
 
-; The glue \hfil, \hfill, \hss and \hfilneg add, by the command's number,
-; and with 4 the glue that follows \hskip (tex.web 1058-1060).
-(def %fil-glue (spec-make 0 65536 0 1 0))
-(def %fill-glue (spec-make 0 65536 0 2 0))
-(def %ss-glue (spec-make 0 65536 65536 1 1))
-(def %fil-neg-glue (spec-make 0 -65536 0 1 0))
-(def %hskip-glue
-  (fn (_ t which)
-    (match ((int= which 0) %fil-glue) ((int= which 1) %fill-glue) ((int= which 2) %ss-glue)
-           ((int= which 3) %fil-neg-glue) (#t (scan-glue t 2)))))
-
-; \catcode, \sfcode, \lccode, \uccode, \mathcode and \delcode: a
 ; character's code is set (tex.web 1232).
 (def %code!
   (fn (_ t def!)
@@ -1198,10 +1211,7 @@
                (#t (%head-for-vmode! t))))
       ((int= cmd c-make-box) (%begin-box! t 0))
       ((int= cmd c-leader-ship)
-        (do (unless (int= (tx t t-chr) 99) (tex-missing t "leaders"))
-            (get-non-blank-non-relax t)
-            (unless (int= (tx t t-cmd) c-make-box) (tex-error t "A <box> was supposed to be here"))
-            (%begin-box! t %to-page)))
+        (%scan-box! t (if (int= (tx t t-chr) 99) %to-page (int+ %leaders (int- (tx t t-chr) 100)))))
       ((int< c-max-non-prefixed cmd) (%prefixed! t))
       (#t (tex-missing t (Str8 append "the command numbered " (Str8 str cmd)))))))
 
@@ -1224,6 +1234,9 @@
     (primitive! t "font" c-def-font 0)
     (primitive! t "nullfont" c-set-font 0)
     (primitive! t "shipout" c-leader-ship 99)
+    (primitive! t "leaders" c-leader-ship 100)
+    (primitive! t "cleaders" c-leader-ship 101)
+    (primitive! t "xleaders" c-leader-ship 102)
     (primitive! t "hbox" c-make-box (int+ 4 %hmode))
     (primitive! t "vbox" c-make-box (int+ 4 %vmode))
     (primitive! t "vtop" c-make-box 4)
