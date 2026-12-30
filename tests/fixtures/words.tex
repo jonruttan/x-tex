@@ -1,0 +1,27 @@
+\input plain
+\year=2026 \month=12 \day=30 \time=0
+\def\body{The difficult office shuffle was efficiently affixed to a waffle, and the
+official (reconstitution) of ``hyphenation'' baffled every typographical
+observer; overwhelming avalanches of vowels, however, provoked the heavyweight
+compositor. Understanding discretionary ligatures requires extraordinary
+perseverance, shelf{}ful by shelf\/ful, well-known or otherwise---particularly
+when Affirmative Conversations wander, never flinching, toward unfathomable
+circumstances!}
+\def\try#1{\shipout\vbox{\hsize=#1 \body\par}}
+\try{60pt}\try{72pt}\try{85pt}\try{97pt}\try{110pt}\try{131pt}\try{150pt}\try{200pt}
+\shipout\vbox{\hsize=80pt \uchyph=0 \body\par}
+\shipout\vbox{\hsize=80pt \lefthyphenmin=1 \righthyphenmin=1 \body\par}
+\shipout\vbox{\hsize=80pt \lefthyphenmin=4 \righthyphenmin=5 \body\par}
+\shipout\vbox{\hsize=80pt \it \body\par}
+\shipout\vbox{\hsize=80pt \bf \body\par}
+\shipout\vbox{\hsize=80pt \sl \body\par}
+\shipout\vbox{\hsize=80pt \tt \body\par}
+\shipout\vbox{\hsize=80pt \hyphenation{dif-f-icult of-fi-ci-al Con-versa-tions ty-pographical}\body\par}
+\shipout\vbox{\hsize=80pt \body\par}
+\shipout\vbox{\hsize=80pt \pretolerance=-1 \emergencystretch=20pt \tolerance=100 \body\par}
+\shipout\vbox{\hsize=70pt \hyphenchar\tenrm=`\= \body\par}
+\shipout\vbox{\hsize=70pt \hyphenchar\tenrm=200 \body\par}
+\shipout\vbox{\hsize=70pt \hyphenchar\tenrm=-1 \tolerance=10000 \body\par}
+\shipout\vbox{\hsize=70pt \doublehyphendemerits=0 \hyphenpenalty=-50 \finalhyphendemerits=0 \body\par}
+\shipout\vbox{\hsize=70pt \language=3 \tolerance=10000 \body\par}
+\end

@@ -110,7 +110,7 @@
 (def t-terminal 46)  ; the function that is given what the run says on the terminal
 (def t-after-token 47) ; the token \afterassignment has waiting, or nil
 (def t-after-group 48) ; the tokens of \aftergroup a group's end has let go, first said first
-(def t-hyph 49)      ; (PATTERNS . EXCEPTIONS) as read, most recent first, each a string of words
+(def t-hyph 49)      ; the patterns and exceptions, which tex/hyph keeps; nil until there are any
 (def t-last-badness 50) ; how bad the glue of the box last made was
 (def t-par-shape 51) ; the cell of \parshape: nil, or a list of (INDENT . WIDTH), a line each
 (def t-slots 52)
@@ -284,6 +284,7 @@
 (def i-club-penalty 5) (def i-widow-penalty 6) (def i-broken-penalty 8) (def i-inter-line-penalty 13)
 (def i-double-hyphen-demerits 14) (def i-final-hyphen-demerits 15) (def i-adj-demerits 16)
 (def i-looseness 19) (def i-left-hyphen-min 51) (def i-right-hyphen-min 52)
+(def i-uc-hyph 38) (def i-language 50)
 
 ; The value of integer parameter N.
 (def int-par (fn (_ t n) (cell-value (vref n (tx t t-ints)))))
@@ -433,7 +434,7 @@
     (tx! t t-mu-glues (table (list "thinmuskip" "medmuskip" "thickmuskip") c-assign-mu-glue spec-zero))
     (tx! t t-mu-regs (Vector build 256 (fn (_ n) (cell-make 1 0 spec-zero () -1))))
     (tx! t t-terminal terminal)
-    (tx! t t-hyph (pair () ()))
+    (tx! t t-hyph ())
     (tx! t t-last-badness 0)
     (tx! t t-par-shape (cell-make 1 0 () () -1))
     (tx! t t-radix 0)
@@ -489,7 +490,7 @@
   c-discretionary c-set-prev-graf c-set-shape t-par-shape i-pretolerance i-line-penalty
   i-hyphen-penalty i-ex-hyphen-penalty i-club-penalty i-widow-penalty i-broken-penalty
   i-inter-line-penalty i-double-hyphen-demerits i-final-hyphen-demerits i-adj-demerits i-looseness
-  i-left-hyphen-min i-right-hyphen-min d-hsize d-hang-indent d-emergency-stretch g-par-skip
+  i-left-hyphen-min i-right-hyphen-min i-uc-hyph i-language d-hsize d-hang-indent d-emergency-stretch g-par-skip
   g-left-skip g-right-skip g-par-fill-skip k-every-par
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
