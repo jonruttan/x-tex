@@ -1,0 +1,22 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=2026 \month=12 \day=30 \time=0
+\font\rm=cmr10 \rm \tolerance=10000 \baselineskip=12pt \parindent=10pt
+\hsize=200pt \vsize=100pt \topskip=10pt \maxdepth=2pt \parfillskip=0pt plus 1fil
+\def\line{\hbox to\hsize{a line of the page\hskip 0pt plus 1fil\the\count1}\advance\count1 by 1 }
+\def\ten{\line\line\line\line\line\line\line\line\line\line}
+% no output routine: pages are shipped as they are
+\ten \penalty-10000 \line\line \vskip 0pt plus 1fil \penalty-10000
+% an output routine that boxes the page
+\output={\global\advance\count0 by 1 \shipout\vbox{\hbox{page \the\count0, penalty \the\outputpenalty}\box255}}
+\ten\ten \penalty-5 \ten
+% one that puts the page back once, shorter
+\output={\ifnum\count2=0 \global\count2=1 \global\vsize=60pt \unvbox255 \penalty\outputpenalty
+  \else \global\count2=0 \shipout\box255 \fi \hbox{left by the routine \the\deadcycles}}
+\ten \ten
+\output={\setbox0\box255 \deadcycles=0 \global\advance\count3 by 1 {\hbox{dropped \the\count3}}}
+\line\line \penalty-10000
+\output={\shipout\box255 \global\vsize=100pt}
+A paragraph on the page, which is broken into lines as any other is, and whose lines
+go to the page one by one as the paragraph ends. \par \kern 20pt \line \kern 30pt \penalty 10000
+\vskip 5pt \line \hrule height 2pt depth 3pt \line
+\end

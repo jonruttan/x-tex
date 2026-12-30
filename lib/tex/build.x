@@ -16,10 +16,10 @@
 ; What is obeyed so far is what builds boxes and paragraphs in them, and
 ; what plain.tex does as it is read: assignments of every kind but those
 ; of math's own, boxes and rules, glue, kerns, penalties and
-; discretionaries, the words a run says, and \end.  There is no page
-; builder: a paragraph or a box on the page itself, with no \shipout,
-; stops the run saying what x-tex does not yet have, as does any command
-; not written yet.
+; discretionaries, the words a run says, and \end.  What is put on the
+; outermost list goes to the page builder, tex/page, and a page it has
+; ready to the output routine, which is begun and ended here.  A command
+; not written yet stops the run saying what x-tex does not yet have.
 (module tex/build)
 
 (import tex/vec vref vset!)
@@ -41,11 +41,12 @@
   t-font-ids t-font-ints t-terminal code-table code-of i-default-hyphen-char i-default-skew-char
   c-after-assignment c-after-group t-after-token t-after-group i-new-line-char d-par-indent
   group-after! c-discretionary c-set-prev-graf c-set-shape t-par-shape i-widow-penalty
-  i-looseness i-left-hyphen-min i-right-hyphen-min d-hang-indent g-par-skip k-every-par t-ints
-  t-null-cs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font
-  t-font-glue t-par t-done tx tx! cell-make cell-cmd cell-value cell-name cell-code tex-error
-  tex-missing group-begin! group-code group-end! define! define-global! cs-cell active-cell
-  primitive! i-mag i-hang-after int-par sf-code tex-make)
+  i-looseness i-left-hyphen-min i-right-hyphen-min d-hsize d-hang-indent g-par-skip k-every-par
+  c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page t-ints t-null-cs t-fonts
+  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par
+  t-done tx tx! cell-make cell-cmd cell-value cell-name cell-code tex-error tex-missing
+  group-begin! group-code group-end! define! define-global! cs-cell active-cell primitive! i-mag
+  i-max-dead-cycles i-hang-after int-par sf-code tex-make)
 (import tex/mouth get-next back-input! back-token! back-list!)
 (import x/codec/bytes)
 (import tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
@@ -59,6 +60,8 @@
         box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node)
 (import tex/par line-break)
 (import tex/hyph hyph-ready? hyph-language hyph-pattern! hyph-exception!)
+(import tex/page page-make page-build! page-output-active! page-dead-cycles page-dead-cycles!
+        page-insert-penalties! page-empty? page-dimen!)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-len str-byte-ref str-byte-sub char->int obj-same?)
 
 (def %vmode 1)
@@ -71,6 +74,7 @@
 (def %vtop-group 5)
 (def %semi-simple-group 14)
 (def %disc-group 10)
+(def %output-group 8)
 
 ; Where a finished box goes, as TeX numbers it (tex.web 1071): below
 ; %box-flag onto the current list, shifted by that much; from %box-flag
@@ -233,26 +237,6 @@
     (%append! t box)
     (%prev-depth! t (box-depth box))))
 
-; The box BOX, or nil for a void one, is finished and goes WHERE it was
-; bound (tex.web 1075).
-(def %box-end!
-  (fn (_ t where box)
-    (match
-      ((int< where %box-flag)
-        (unless (null? box)
-          (do (vset! 4 where box)
-              (match ((%vertical? t)
-                       (do (when (int< 0 (%mode t)) (tex-missing t "the page builder"))
-                           (%append-to-vlist! t box)))
-                     (#t (do (%space-factor! t 1000) (%append! t box)))))))
-      ((int< where %to-page)
-        ((fn (_ n)
-           (if (int< n 256) (define! t (vref n (tx t t-boxes)) 0 box)
-               (define-global! t (vref (int- n 256) (tx t t-boxes)) 0 box)))
-         (int- where %box-flag)))
-      ((null? box) ())
-      (#t (ship-out t box)))))
-
 ; What a paragraph's shape is until something says otherwise, set for the
 ; group a vertical box makes (tex.web 1070).
 (def %normal-paragraph!
@@ -264,6 +248,58 @@
        (unless (null? (cell-value shape)) (define! t shape 0 ())))
      (vref i-looseness (tx t t-ints)) (vref i-hang-after (tx t t-ints)) (vref d-hang-indent (tx t t-dimens))
      (tx t t-par-shape))))
+
+; A page is ready in \box255.  With no \output it is shipped out as it
+; is; else the output routine begins, a group and a vertical list of its
+; own, its tokens read next.  #t when a routine has begun (tex.web
+; 1023-1025).
+(def %output!
+  (fn (_ t)
+    ((fn (_ routine)
+       (match
+         ((null? routine)
+           ((fn (_ cell)
+              ((fn (_ box)
+                 (vset! 2 () cell)
+                 (unless (null? box) (do (ship-out t box) (page-dead-cycles! t 0)))
+                 #f)
+               (cell-value cell)))
+            (vref 255 (tx t t-boxes))))
+         ((not (int< (page-dead-cycles t) (int-par t i-max-dead-cycles)))
+           (tex-error t (Str8 append "Output loop---" (Str8 str (page-dead-cycles t)) " consecutive dead cycles")))
+         (#t
+           (do (page-output-active! t #t)
+               (page-dead-cycles! t (int+ (page-dead-cycles t) 1))
+               (tx! t t-nest (pair (Vector of (int- 0 %vmode) () %ignore-depth 0) (tx t t-nest)))
+               (back-list! t routine)
+               (group-begin! t %output-group ())
+               (%normal-paragraph! t)
+               (scan-left-brace t)
+               #t))))
+     (cell-value (toks-cell t k-output)))))
+
+; What waits on the outermost list moves to the page (tex.web 994).
+(def %build-page! (fn (_ t) (page-build! t (fn (_) (%output! t)))))
+
+; The box BOX, or nil for a void one, is finished and goes WHERE it was
+; bound (tex.web 1075).
+(def %box-end!
+  (fn (_ t where box)
+    (match
+      ((int< where %box-flag)
+        (unless (null? box)
+          (do (vset! 4 where box)
+              (match ((%vertical? t)
+                       (do (%append-to-vlist! t box)
+                           (when (int< 0 (%mode t)) (%build-page! t))))
+                     (#t (do (%space-factor! t 1000) (%append! t box)))))))
+      ((int< where %to-page)
+        ((fn (_ n)
+           (if (int< n 256) (define! t (vref n (tx t t-boxes)) 0 box)
+               (define-global! t (vref (int- n 256) (tx t t-boxes)) 0 box)))
+         (int- where %box-flag)))
+      ((null? box) ())
+      (#t (do (ship-out t box) (page-dead-cycles! t 0))))))
 
 ; A box begins, or one is taken from a register, to go WHERE (tex.web
 ; 1079-1084).  The command's number says which: 0 \box, 1 \copy, 2 \lastbox, 4 \vtop,
@@ -357,22 +393,22 @@
 ; --- paragraphs --------------------------------------------------------------
 
 ; A paragraph begins in the vertical list being built, after \parskip
-; when the list has anything in it: a horizontal list, begun with an empty
+; when the list is the page's or has anything in it: a horizontal list, begun with an empty
 ; box \parindent wide when INDENT?, and \everypar read first (tex.web
-; 1091).  The lines of a paragraph on the page itself go to the page
-; builder.
+; 1091).  A paragraph on the page itself lets what waits there move to
+; the page first.
 (def %new-graf!
   (fn (_ t indent?)
     (def f (%frame t))
-    (when (int< 0 (vref 0 f)) (tex-missing t "the page builder"))
     (vset! 3 0 f)
-    (unless (null? (vref 1 f)) (%append! t (glue-node (glue-par t g-par-skip))))
+    (when (if (int= (vref 0 f) %vmode) #t (not (null? (vref 1 f)))) (%append! t (glue-node (glue-par t g-par-skip))))
     (tx! t t-nest
       (pair (Vector of %hmode (if indent? (list (null-box (dimen-par t d-par-indent))) ()) 1000
                        ((fn (_ least) (list (hyph-language t) (least i-left-hyphen-min) (least i-right-hyphen-min)))
                         (fn (_ i) ((fn (_ n) (match ((int< n 1) 1) ((int< 63 n) 63) (#t n))) (int-par t i)))))
             (tx t t-nest)))
-    ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-par)))))
+    ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-par)))
+    (when (null? (rest (rest (tx t t-nest)))) (%build-page! t))))
 
 ; What belongs in a paragraph was met in a vertical list: a paragraph
 ; begins, and the token is read again in it (tex.web 1090).
@@ -437,6 +473,22 @@
     (def code (group-code t))
     (match ((null? code) (tex-error t "Too many }'s"))
            ((int= code %simple-group) (%unsave! t))
+           ; The output routine ends: \box255 is to be void, and what the
+           ; routine left on its list waits ahead of what waited before
+           ; (tex.web 1026).
+           ((int= code %output-group)
+             (do (%end-graf! t)
+                 (%unsave! t)
+                 (page-output-active! t #f)
+                 (page-insert-penalties! t 0)
+                 (unless (null? (cell-value (vref 255 (tx t t-boxes))))
+                   (tex-error t "Output routine didn't use all of \\box255"))
+                 ((fn (_ left)
+                    (tx! t t-nest (rest (tx t t-nest)))
+                    ((fn (_ bottom) (vset! 1 (List append (vref 1 bottom) left) bottom))
+                     ((fn (self l) (if (null? (rest l)) (first l) (self (rest l)))) (tx t t-nest))))
+                  (vref 1 (%frame t)))
+                 (%build-page! t)))
            ((int= code %hbox-group)
              ((fn (_ words nodes)
                 (tx! t t-nest (rest (tx t t-nest)))
@@ -953,6 +1005,15 @@
           (tx t t-nest))))
       ; \parshape=N and N pairs, a line's indentation and its width
       ; (tex.web 1248).
+      ; The page's own dimensions, \deadcycles and \insertpenalties are
+      ; what they are whatever the group (tex.web 1245, 1246).
+      ((int= cmd c-set-page-dimen)
+        ((fn (_ which) (scan-optional-equals t) (page-dimen! t which (scan-normal-dimen t))) (tx t t-chr)))
+      ((int= cmd c-set-page-int)
+        ((fn (_ which)
+           (scan-optional-equals t)
+           (if (int= which 0) (page-dead-cycles! t (scan-int t)) (page-insert-penalties! t (scan-int t))))
+         (tx t t-chr)))
       ((int= cmd c-set-shape)
         (do (scan-optional-equals t)
             (def! (tx t t-par-shape) 0
@@ -1008,7 +1069,12 @@
       ((int= cmd c-after-assignment) (do (get-next t) (tx! t t-after-token (tx t t-tok))))
       ((int= cmd c-after-group) (do (get-next t) (group-after! t (tx t t-tok))))
       ((int= cmd c-ignore-spaces) (do (get-non-blank t) (back-input! t)))
-      ((int= cmd c-penalty) (%append! t (penalty-node (scan-int t))))
+      ((int= cmd c-penalty)
+        (do (%append! t (penalty-node (scan-int t)))
+            (when (int= (%mode t) %vmode) (%build-page! t))))
+      ((int= cmd c-mark) (tex-missing t "marks"))
+      ((int= cmd c-insert) (tex-missing t "insertions"))
+      ((int= cmd c-vadjust) (if (%vertical? t) (%cant t "vadjust") (tex-missing t "\\vadjust")))
       ((int= cmd c-remove-item) (%delete-last! t))
       ((int= cmd c-case-shift) (%case-shift! t))
       ((int= cmd c-message) (%message! t))
@@ -1062,9 +1128,21 @@
       ; none, and between paragraphs it sets the next one's shape back
       ; (tex.web 1070, 1094).
       ((if (int= cmd c-par-end) (not (null? (tx t t-cs))) #f)
-        (if (%vertical? t) (%normal-paragraph! t) (%end-graf! t)))
+        (do (if (%vertical? t) (%normal-paragraph! t) (%end-graf! t))
+            (when (int= (%mode t) %vmode) (%build-page! t))))
+      ; \end ends the run when nothing waits and no page is begun.  Else
+      ; it is read again after an empty line, glue that fills the page
+      ; and a penalty that forces it out (tex.web 1054).
       ((if (int= cmd c-stop) (not (null? (tx t t-cs))) #f)
-        (match ((int= (%mode t) %vmode) (tx! t t-done #t))
+        (match ((int= (%mode t) %vmode)
+                 (if (if (page-empty? t) (if (null? (vref 1 (%frame t))) (int= 0 (page-dead-cycles t)) #f) #f)
+                     (tx! t t-done #t)
+                     (do (back-input! t)
+                         (%append! t (null-box (dimen-par t d-hsize)))
+                         (%append! t (glue-node (spec-make 0 65536 0 2 0)))
+                         (%append! t (penalty-node -1073741824))
+                         (%build-page! t))))
+               ((int= (%mode t) (int- 0 %vmode)) (%cant t "end"))
                (#t (%head-for-vmode! t))))
       ((int= cmd c-make-box) (%begin-box! t 0))
       ((int= cmd c-leader-ship)
@@ -1083,6 +1161,7 @@
 (def tex-new
   (fn (_ find-font date sink open-input terminal)
     (def t (tex-make find-font date open-input terminal))
+    (tx! t t-page (page-make))
     (primitive! t "relax" c-relax 256)
     (primitive! t "par" c-par-end 256)
     (tx! t t-par (cs-cell t "par"))
@@ -1180,6 +1259,13 @@
     (all! c-message 0 (list "message" "errmessage"))
     (all! c-extension 0 (list "openout" "write" "closeout" "special" "immediate" "setlanguage"))
     (all! c-last-item 0 (list "lastpenalty" "lastkern" "lastskip" "inputlineno" "badness"))
+    (all! c-set-page-dimen 0
+      (list "pagegoal" "pagetotal" "pagestretch" "pagefilstretch" "pagefillstretch" "pagefilllstretch"
+            "pageshrink" "pagedepth"))
+    (all! c-set-page-int 0 (list "deadcycles" "insertpenalties"))
+    (primitive! t "mark" c-mark 0)
+    (primitive! t "insert" c-insert 0)
+    (primitive! t "vadjust" c-vadjust 0)
     (all! c-start-par 0 (list "noindent" "indent"))
     (all! c-hyph-data 0 (list "hyphenation" "patterns"))
     (all! c-shorthand-def 0 (list "chardef" "mathchardef" "countdef" "dimendef" "skipdef" "muskipdef" "toksdef"))

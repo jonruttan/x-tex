@@ -18,9 +18,10 @@ spec passes when x-tex makes the same bytes.
 
 A run starts as IniTeX does, with the primitives and no format. `\input
 plain` then reads Knuth's `plain.tex`, and the file can be written in plain
-TeX so long as it stays inside boxes. Text in a `\vbox` is set in
-paragraphs, hyphenated and broken into lines as TeX does both. Nothing yet builds a
-page, so each page is a box given to `\shipout`.
+TeX. Text is set in paragraphs, hyphenated and broken into lines as TeX
+does both, and what is set on the page itself is cut into pages as TeX
+cuts them and given to the output routine: plain's, the file's own, or
+none, when a page is shipped as it stands.
 
 | Part | Module | State |
 |---|---|---|
@@ -34,9 +35,10 @@ page, so each page is a box given to `\shipout`.
 | Boxes | `tex/box` | `\hbox`, `\vbox` and `\vtop`, `to` a size and `spread` by one with their glue set and its badness, rules, the rule that marks a box too full, penalties, `\shipout` with `\hoffset` and `\voffset` |
 | Paragraphs | `tex/par` | TeX's line breaker: the breaks with the fewest demerits over the whole paragraph, tried with `\pretolerance`, `\tolerance` and `\emergencystretch`; `\hsize`, `\leftskip`, `\rightskip`, `\parfillskip`, `\hangindent` and `\hangafter`, `\parshape`, `\looseness`, the penalties and demerits, breaks at glue, kerns, penalties, hyphens, `\-` and `\discretionary` |
 | Hyphenation | `tex/hyph` | the words of a paragraph found and hyphenated before the line breaker's second try, by the patterns and exceptions of the paragraph's `\language`, which the library [x-lib-hyphen](https://github.com/jonruttan/x-lib-hyphen) keeps; `\lccode`, `\uchyph`, `\lefthyphenmin`, `\righthyphenmin`, `\hyphenchar`; each word made again with its ligatures and kerns on both sides of every break |
+| The page builder | `tex/page` | what waits on the main vertical list moved to the page, each place it may break given its cost, and the page cut at the cheapest into `\box255`; `\vsize`, `\topskip`, `\maxdepth`, `\pagegoal`, `\pagetotal` and their kin, `\outputpenalty`, `\deadcycles`, `\output` and the default when there is none, `\end` with a page begun |
 | The commands | `tex/build` | characters, spaces, `\spaceskip`, `\/`, `\kern`, `\hskip`, `\vskip`, `\hfil`, `\vfil` and their kin, `\penalty`, `\unskip`, `\unkern`, `\unpenalty`, `\hrule`, `\vrule`, the glue between the boxes of a vertical list, `\setbox`, `\box`, `\copy`, `\lastbox`, `\wd`, `\ht`, `\dp`, `\raise`, `\lower`, `\moveleft`, `\moveright`, `\unhbox`, `\unvbox` and their copies, paragraphs begun and ended in a vertical box, `\par`, `\indent`, `\noindent`, `\parindent`, `\parskip`, `\everypar`, `\-`, `\discretionary`, `\parshape`, `\prevgraf`, `\prevdepth`, `\spacefactor`, groups, `\def` and its kin, `\let`, `\futurelet`, `\afterassignment`, `\chardef`, `\mathchardef`, `\countdef`, `\dimendef`, `\skipdef`, `\muskipdef`, `\toksdef`, `\everyhbox`, `\everyvbox`, `\advance`, `\multiply`, `\divide`, `\uppercase`, `\lowercase`, `\ignorespaces`, `\font` with `at` and `scaled`, `\textfont` and its kin, `\char`, `\message`, `\errmessage`, `\immediate\write`, `\patterns`, `\hyphenation`, `\end` |
 
-Not yet: the page builder, leaders, `\vsplit`, math, a `\language` that
+Not yet: leaders, `\vsplit`, math, a `\language` that
 changes inside a paragraph, a font's boundary character,
 alignments, `\accent`, marks, insertions, `\vadjust`, `\meaning`,
 `\jobname`, `\read`, `\openout`, `\closeout`, `\special`, a `\write` that
@@ -45,8 +47,7 @@ meets what is not here stops and says which.
 
 TeX hyphenates when a paragraph cannot be set within `\pretolerance`, and
 so does x-tex. `\patterns` are taken until the first paragraph is
-hyphenated, as IniTeX takes them. Text on the page itself, outside any
-box, waits for the page builder.
+hyphenated, as IniTeX takes them.
 
 A run stops at its first error, with TeX's message for it and the line.
 

@@ -39,7 +39,8 @@
 (def c-vrule 35) (def c-hrule 36) (def c-set-aux 79) (def c-set-box-dimen 83) (def c-set-box 98)
 (def c-remove-item 25) (def c-ignore-spaces 39) (def c-after-assignment 40) (def c-after-group 41)
 (def c-penalty 42) (def c-start-par 43)
-(def c-discretionary 47) (def c-set-prev-graf 81) (def c-set-shape 84)
+(def c-discretionary 47) (def c-set-prev-graf 80) (def c-set-shape 84)
+(def c-set-page-dimen 81) (def c-set-page-int 82) (def c-mark 18) (def c-insert 37) (def c-vadjust 38)
 (def c-ital-corr 44) (def c-case-shift 57) (def c-message 58) (def c-extension 59)
 (def c-math-given 69) (def c-last-item 70) (def c-assign-mu-glue 76) (def c-assign-font-dimen 77)
 (def c-assign-font-int 78) (def c-def-family 86) (def c-hyph-data 99)
@@ -113,7 +114,8 @@
 (def t-hyph 49)      ; the patterns and exceptions, which tex/hyph keeps; nil until there are any
 (def t-last-badness 50) ; how bad the glue of the box last made was
 (def t-par-shape 51) ; the cell of \parshape: nil, or a list of (INDENT . WIDTH), a line each
-(def t-slots 52)
+(def t-page 52)      ; the page being made, which tex/page keeps
+(def t-slots 53)
 
 (def tx (fn (_ t k) (obj-ref t (int+ k 1))))
 (def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
@@ -284,7 +286,7 @@
 (def i-club-penalty 5) (def i-widow-penalty 6) (def i-broken-penalty 8) (def i-inter-line-penalty 13)
 (def i-double-hyphen-demerits 14) (def i-final-hyphen-demerits 15) (def i-adj-demerits 16)
 (def i-looseness 19) (def i-left-hyphen-min 51) (def i-right-hyphen-min 52)
-(def i-uc-hyph 38) (def i-language 50)
+(def i-uc-hyph 38) (def i-language 50) (def i-output-penalty 39)
 
 ; The value of integer parameter N.
 (def int-par (fn (_ t n) (cell-value (vref n (tx t t-ints)))))
@@ -310,6 +312,7 @@
 (def d-line-skip-limit 2) (def d-box-max-depth 7) (def d-h-offset 18) (def d-v-offset 19)
 (def g-line-skip 0) (def g-baseline-skip 1)
 (def g-space-skip 12) (def g-xspace-skip 13)
+(def d-vsize 4) (def d-max-depth 5) (def g-top-skip 9)
 
 ; The value of dimension parameter N, and of glue parameter N.
 (def dimen-par (fn (_ t n) (cell-value (vref n (tx t t-dimens)))))
@@ -492,6 +495,8 @@
   i-inter-line-penalty i-double-hyphen-demerits i-final-hyphen-demerits i-adj-demerits i-looseness
   i-left-hyphen-min i-right-hyphen-min i-uc-hyph i-language d-hsize d-hang-indent d-emergency-stretch g-par-skip
   g-left-skip g-right-skip g-par-fill-skip k-every-par
+  c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page i-output-penalty d-vsize
+  d-max-depth g-top-skip
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing
