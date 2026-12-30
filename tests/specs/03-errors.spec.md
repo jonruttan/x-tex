@@ -179,7 +179,7 @@ was met on.
 ---
     ("! A <box> was supposed to be here.\nl.1" "! Incompatible list can't be unboxed.\nl.1" "! Improper \\prevdepth.\nl.1" "! Bad space factor (0).\nl.1")
 
-### the page builder: \box255 in use when a page is ready, an output routine that leaves it full, output routines that ship nothing, \end in a box, glue on the page that shrinks without limit, and what waits for a later part of x-tex
+### the page builder: \box255 in use when a page is ready, an output routine that leaves it full, output routines that ship nothing, \end in a box, glue on the page that shrinks without limit, an insertion for box 255, one for a box that is not vertical, one whose \skip shrinks without limit, \vsplit of a horizontal box, without `to`, and of glue that shrinks without limit, and \vadjust in a vertical list
 
 ```tex
 (def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
@@ -188,12 +188,16 @@ was met on.
              (run "\\maxdeadcycles=2 \\output={\\unvbox255 \\penalty-10000}\\hbox{}\\penalty-10000")
              (run "\\setbox0\\vbox{\\end}")
              (run "\\hbox{}\\vskip 0pt minus 1fil \\hbox{}\\penalty0")
-             (run "\\insert100{}")
-             (run "\\mark{}")
-             (run "\\setbox0\\hbox{\\vadjust{}}")))
+             (run "\\insert255{}")
+             (run "\\setbox100\\hbox{}\\insert100{\\hbox{}}\\penalty0 ")
+             (run "\\skip100=0pt minus 1fil \\insert100{\\hbox{}}\\penalty0 ")
+             (run "\\setbox0\\hbox{}\\setbox1\\vsplit0 to 1pt")
+             (run "\\setbox0\\vbox{}\\setbox1\\vsplit0 1pt")
+             (run "\\setbox0\\vbox{\\hbox{}\\vskip 0pt minus 1fil\\hbox{}}\\setbox1\\vsplit0 to 1pt")
+             (run "\\setbox0\\vbox{\\vadjust{}}")))
 ```
 ---
-    ("! \\box255 is not void.\nl.1" "! Output routine didn't use all of \\box255.\nl.1" "! Output loop---2 consecutive dead cycles.\nl.1" "! You can't use `\\end' in internal vertical mode.\nl.1" "! Infinite glue shrinkage found on current page.\nl.1" "! x-tex does not yet have insertions.\nl.1" "! x-tex does not yet have marks.\nl.1" "! x-tex does not yet have \\vadjust.\nl.1")
+    ("! \\box255 is not void.\nl.1" "! Output routine didn't use all of \\box255.\nl.1" "! Output loop---2 consecutive dead cycles.\nl.1" "! You can't use `\\end' in internal vertical mode.\nl.1" "! Infinite glue shrinkage found on current page.\nl.1" "! You can't \\insert255.\nl.1" "! Insertions can only be added to a vbox.\nl.1" "! Infinite glue shrinkage inserted from \\skip100.\nl.1" "! \\vsplit needs a \\vbox.\nl.1" "! Missing `to' inserted.\nl.1" "! Infinite glue shrinkage found in box being split.\nl.1" "! You can't use `\\vadjust' in internal vertical mode.\nl.1")
 
 ## codes, fonts and math glue
 
@@ -268,11 +272,10 @@ was met on.
 
 ```tex
 (def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
-(write (list (run "\\special{x}")
-             (run "\\setbox0\\vsplit0 to 1pt")))
+(write (list (run "\\special{x}")))
 ```
 ---
-    ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1" "! x-tex does not yet have \\vsplit.\nl.1")
+    ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1")
 
 ## paragraphs
 

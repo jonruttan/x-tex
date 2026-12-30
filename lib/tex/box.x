@@ -38,6 +38,9 @@
 
 (def n-hlist 0) (def n-vlist 1) (def n-rule 2) (def n-ligature 6) (def n-glue 10) (def n-kern 11)
 (def n-char 16) (def n-penalty 12) (def n-disc 7) (def n-math 9)
+; What leaves a line or a box for the vertical list around it: an
+; insertion, a mark, and the material of \vadjust.
+(def n-ins 3) (def n-mark 4) (def n-adjust 5)
 
 ; A rule's dimension left to run: it takes the size of the box the rule
 ; is in (tex.web 138).
@@ -59,6 +62,28 @@
 (def rule-node (fn (_ width depth height) (Vector of n-rule width depth height)))
 ; A penalty says how bad a place is to break at; in a box it takes no room.
 (def penalty-node (fn (_ n) (Vector of n-penalty n)))
+; An insertion for box NUMBER: LIST is its material, HEIGHT that
+; material's height and depth together, and DEPTH, TOP-SKIP and COST
+; \splitmaxdepth, \splittopskip and \floatingpenalty as they were in it
+; (tex.web 140).
+(def ins-node (fn (_ number height depth top-skip cost nodes) (Vector of n-ins number height depth top-skip cost nodes)))
+; A mark, its tokens, and the material of \vadjust (tex.web 141, 142).
+(def mark-node (fn (_ tokens) (Vector of n-mark tokens)))
+(def adjust-node (fn (_ nodes) (Vector of n-adjust nodes)))
+; The horizontal list NODES without its insertions, marks and material
+; of \vadjust, and those in the order they came, the material itself in
+; place of its node: (KEPT . MOVED).  They leave a line of a paragraph,
+; and an \hbox in a vertical list, for the list around it (tex.web 655).
+(def box-migrate
+  (fn (_ nodes)
+    ((fn (self l kept moved)
+       (match ((null? l) (pair (List reverse kept) (List reverse moved)))
+              ((int= (node-kind (first l)) n-adjust)
+                (self (rest l) kept (List append (List reverse (vref 1 (first l))) moved)))
+              ((if (int< 2 (node-kind (first l))) (int< (node-kind (first l)) 6) #f)
+                (self (rest l) kept (pair (first l) moved)))
+              (#t (self (rest l) (pair (first l) kept) moved))))
+     nodes () ())))
 ; An empty horizontal box WIDTH wide.
 (def null-box (fn (_ width) (Vector of n-hlist width 0 0 0 () 0 0 real-zero)))
 
@@ -175,6 +200,7 @@
                              (if (int< d (int+ (box-depth n) s)) (int+ (box-depth n) s) d)))
                      (%shift n)))
                   ((int= kind n-penalty) (self (rest l) w h d))
+                  ((int< kind 6) (self (rest l) w h d))
                   ; A word not broken at a discretionary has what stands
                   ; there when it is whole.
                   ((int= kind n-disc) (self (List append (vref 3 n) (rest l)) w h d))
@@ -217,6 +243,7 @@
                         (self (rest l) (int+ x (int+ d (spec-width (vref 1 n)))) 0 w)))
                   ((int= kind n-kern) (self (rest l) (int+ x (int+ d (vref 1 n))) 0 w))
                   ((int= kind n-penalty) (self (rest l) x d w))
+                  ((int< kind 6) (self (rest l) x d w))
                   (#t (tex-missing t "every kind of node in a vertical box"))))
               (first l)))))
        nodes 0 0 0))
@@ -308,6 +335,7 @@
                        (dvi-place d)))
                     (self (rest l) (int+ at (box-width n)) given total)))
               ((int= kind n-penalty) (self (rest l) at given total))
+              ((int< kind 6) (self (rest l) at given total))
               ((int= kind n-disc) (self (List append (vref 3 n) (rest l)) at given total))
               (#t (tex-missing t "every kind of node on a page"))))
           (first l))))
@@ -356,6 +384,7 @@
                        (self (rest l) (int+ base (box-depth n)) given total))
                      (int+ at (box-height n))))))
               ((int= kind n-penalty) (self (rest l) at given total))
+              ((int< kind 6) (self (rest l) at given total))
               (#t (tex-missing t "every kind of node on a page"))))
           (first l))))
      (box-list box) (int- v (box-height box)) 0 0)
@@ -388,4 +417,5 @@
 
 (provide tex/box n-hlist n-vlist n-rule n-ligature n-glue n-kern n-char node-kind char-node ligature-node
          kern-node glue-spec glue-node rule-node rule-running box-width box-depth box-height box-shift n-penalty penalty-node null-box
-         box-list box-copy box-vtop! hpack vpack ship-out n-disc n-math explicit-kern-node disc-node badness)
+         box-list box-copy box-vtop! hpack vpack ship-out n-disc n-math explicit-kern-node disc-node badness
+         n-ins n-mark n-adjust ins-node mark-node adjust-node box-migrate)

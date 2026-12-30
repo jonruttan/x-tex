@@ -54,6 +54,7 @@
 (def c-expand-after 102) (def c-no-expand 103) (def c-input 104) (def c-if-test 105) (def c-fi-or-else 106)
 (def c-toks-register 71) (def c-assign-toks 72)
 (def c-cs-name 107) (def c-convert 108) (def c-the 109) (def c-call 111)
+(def c-top-bot-mark 110)
 
 ; In a macro's token list a parameter of its text is the token of command
 ; c-match, the end of that text the token of c-end-match, and parameter N
@@ -115,7 +116,8 @@
 (def t-last-badness 50) ; how bad the glue of the box last made was
 (def t-par-shape 51) ; the cell of \parshape: nil, or a list of (INDENT . WIDTH), a line each
 (def t-page 52)      ; the page being made, which tex/page keeps
-(def t-slots 53)
+(def t-marks 53)     ; the marks: \topmark, \firstmark, \botmark, \splitfirstmark, \splitbotmark, each tokens or nil
+(def t-slots 54)
 
 (def tx (fn (_ t k) (obj-ref t (int+ k 1))))
 (def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
@@ -313,6 +315,7 @@
 (def g-line-skip 0) (def g-baseline-skip 1)
 (def g-space-skip 12) (def g-xspace-skip 13)
 (def d-vsize 4) (def d-max-depth 5) (def g-top-skip 9)
+(def d-split-max-depth 6) (def g-split-top-skip 10) (def i-floating-penalty 42) (def i-holding-inserts 53)
 
 ; The value of dimension parameter N, and of glue parameter N.
 (def dimen-par (fn (_ t n) (cell-value (vref n (tx t t-dimens)))))
@@ -438,6 +441,7 @@
     (tx! t t-mu-regs (Vector build 256 (fn (_ n) (cell-make 1 0 spec-zero () -1))))
     (tx! t t-terminal terminal)
     (tx! t t-hyph ())
+    (tx! t t-marks (Vector make 5 ()))
     (tx! t t-last-badness 0)
     (tx! t t-par-shape (cell-make 1 0 () () -1))
     (tx! t t-radix 0)
@@ -496,7 +500,8 @@
   i-left-hyphen-min i-right-hyphen-min i-uc-hyph i-language d-hsize d-hang-indent d-emergency-stretch g-par-skip
   g-left-skip g-right-skip g-par-fill-skip k-every-par
   c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page i-output-penalty d-vsize
-  d-max-depth g-top-skip
+  d-max-depth g-top-skip c-top-bot-mark t-marks d-split-max-depth g-split-top-skip i-floating-penalty
+  i-holding-inserts
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing

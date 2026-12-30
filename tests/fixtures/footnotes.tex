@@ -1,0 +1,22 @@
+\input plain
+\year=2026 \month=12 \day=30 \time=0
+\hsize=4in \vsize=3in \tolerance=2000
+\headline={\tenrm\firstmark\hfil\botmark\hfil\topmark}
+\def\text{The page builder takes what is put on the main vertical list and makes pages of it,
+a footnote's text going to the foot of the page its reference is on. }
+\def\more{\text\text\text\par}
+\mark{first}\more
+A footnote in a paragraph\footnote*{The first note, at the foot of its page.} comes with
+its line. \text\mark{second}\text Another\footnote{(2)}{The second note, which is longer than
+the first so that it takes two lines at the foot of the page it is on.} follows. \more
+\topinsert \hrule \vskip 20pt \centerline{A figure at the top} \vskip 20pt \hrule \endinsert
+\more \mark{third}
+\midinsert \centerline{A figure in the middle} \endinsert
+\more
+\pageinsert \centerline{A page of its own} \vfil \endinsert
+\more
+Here is one long note\footnote{(3)}{\more\more\more\more\more} that is split over pages. \more
+\mark{fourth} \more
+A line with\vadjust{\kern 6pt} something put after it, \text\text \par
+\more\footnote{(4)}{The last.}
+\bye
