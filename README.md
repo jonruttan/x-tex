@@ -14,41 +14,57 @@ spec passes when x-tex makes the same bytes.
 
 ## What is here
 
-A run starts as IniTeX does, with the primitives and no format.
+A run starts as IniTeX does, with the primitives and no format. `\input
+plain` then reads Knuth's `plain.tex`, and the file can be written in plain
+TeX so long as it stays inside boxes: nothing yet starts a paragraph or
+builds a page, so each page is a box given to `\shipout`.
 
 | Part | Module | State |
 |---|---|---|
-| Font metrics (TFM), scaled as TeX scales them | `tex/tfm` | characters, ligature and kern programs, parameters |
+| Font metrics (TFM), scaled as TeX scales them | `tex/tfm` | characters, ligature and kern programs, italic corrections, parameters |
 | The DVI file, with TeX's choice of `w x y z` moves | `tex/dvi` | preamble, pages, fonts, rules, postamble |
 | Lines into tokens by category code, `^^` notation | `tex/mouth` | `\input`, `\endinput` |
-| Numbers, dimensions, glue, keywords, file names | `tex/scan` | every unit, `true` units, `fil` to `filll`; no math units |
-| Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\the` of a number, a dimension, glue or a token list; `\if`, `\ifcat`, `\ifnum`, `\ifdim`, `\ifodd`, `\ifx`, `\ifcase`, `\ifvoid`, `\ifhbox`, `\ifvbox`, the mode tests |
-| The table of equivalents and grouping | `tex/state` | `\catcode`, `\sfcode`, the integer, dimension and glue parameters, the token list parameters, `\count`, `\dimen`, `\skip`, `\toks`, fonts |
+| Numbers, dimensions, glue, keywords, file names | `tex/scan` | every unit, `true` units, `fil` to `filll`, `mu`; a font by its identifier, `\font` or a math family; `\fontdimen`, `\hyphenchar`, `\skewchar`; `\lastpenalty`, `\lastkern`, `\lastskip`, `\inputlineno`, `\badness` |
+| Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\fontname`, `\the` of a number, a dimension, glue, math glue, a font or a token list; `\if`, `\ifcat`, `\ifnum`, `\ifdim`, `\ifodd`, `\ifx`, `\ifcase`, `\ifvoid`, `\ifhbox`, `\ifvbox`, the mode tests |
+| The table of equivalents and grouping | `tex/state` | `\catcode`, `\sfcode`, `\lccode`, `\uccode`, `\mathcode`, `\delcode`, the integer, dimension, glue and math glue parameters, the token list parameters, `\count`, `\dimen`, `\skip`, `\muskip`, `\toks`, fonts, the math families' fonts, `\aftergroup` |
 | TeX's arithmetic | `tex/arith` | scaled multiplication and division, and the glue ratio, a double worked in whole numbers |
-| Boxes | `tex/box` | `\hbox`, `\vbox` and `\vtop`, `to` a size and `spread` by one with their glue set, rules, `\shipout` with `\hoffset` and `\voffset` |
-| The commands | `tex/build` | characters, spaces, `\spaceskip`, `\kern`, `\hskip`, `\vskip`, `\hfil`, `\vfil` and their kin, `\hrule`, `\vrule`, the glue between the boxes of a vertical list, `\setbox`, `\box`, `\copy`, `\wd`, `\ht`, `\dp`, `\raise`, `\lower`, `\moveleft`, `\moveright`, `\unhbox`, `\unvbox` and their copies, `\prevdepth`, `\spacefactor`, groups, `\def` and its kin, `\let`, `\futurelet`, `\chardef`, `\countdef`, `\dimendef`, `\skipdef`, `\toksdef`, `\everyhbox`, `\advance`, `\multiply`, `\divide`, `\font` with `at` and `scaled`, `\char`, `\end` |
+| Boxes | `tex/box` | `\hbox`, `\vbox` and `\vtop`, `to` a size and `spread` by one with their glue set and its badness, rules, the rule that marks a box too full, penalties, `\shipout` with `\hoffset` and `\voffset` |
+| The commands | `tex/build` | characters, spaces, `\spaceskip`, `\/`, `\kern`, `\hskip`, `\vskip`, `\hfil`, `\vfil` and their kin, `\penalty`, `\unskip`, `\unkern`, `\unpenalty`, `\hrule`, `\vrule`, the glue between the boxes of a vertical list, `\setbox`, `\box`, `\copy`, `\lastbox`, `\wd`, `\ht`, `\dp`, `\raise`, `\lower`, `\moveleft`, `\moveright`, `\unhbox`, `\unvbox` and their copies, `\indent` and `\noindent` in a box, `\prevdepth`, `\spacefactor`, groups, `\def` and its kin, `\let`, `\futurelet`, `\afterassignment`, `\chardef`, `\mathchardef`, `\countdef`, `\dimendef`, `\skipdef`, `\muskipdef`, `\toksdef`, `\everyhbox`, `\everyvbox`, `\advance`, `\multiply`, `\divide`, `\uppercase`, `\lowercase`, `\ignorespaces`, `\font` with `at` and `scaled`, `\textfont` and its kin, `\char`, `\message`, `\errmessage`, `\immediate\write`, `\patterns`, `\hyphenation`, `\end` |
 
-Not yet: paragraphs and line breaking, the page builder, leaders, the rule
-that marks an overfull box, `\lastbox`, `\vsplit`, math, alignments, hyphenation,
-marks, `\everypar` and its kin put to use, `\uppercase`, `\meaning`, the log file, error recovery,
-and formats, `plain.tex` among them. A run that meets one of these stops
-and says which.
+Not yet: paragraphs and line breaking, the page builder, leaders, `\vsplit`,
+math, alignments, `\accent`, `\discretionary`, marks, insertions, `\everypar`
+and its kin put to use, `\meaning`, `\jobname`, `\read`, `\openout`,
+`\closeout`, `\special`, a `\write` that waits for its page, the log file,
+error recovery, and `\dump`. `\patterns` and `\hyphenation` are read and
+kept, and nothing hyphenates. A run that meets what is not here stops and
+says which.
 
 A run stops at its first error, with TeX's message for it and the line.
+
+## What a run says
+
+`\message` and `\immediate\write` put their words on the terminal, laid out
+as TeX lays them out. A `\write` to a stream below zero is for TeX's log
+alone, and x-tex keeps no log. Nothing else is said while a run goes: no
+file names, no page numbers, and no report of a box too full or too empty.
 
 ## Files
 
 `\input NAME` reads `NAME.tex` when the name has no ending, and `NAME` as it
 stands when there is no such file. A file is looked for beside the input the
-run was given, then in the current directory. web2c's `\input{NAME}` is not
-TeX's and is not here.
+run was given, then in the current directory, then in the bundle's
+`resources/tex/`, where `plain.tex` and `hyphen.tex` are. web2c's
+`\input{NAME}` is not TeX's and is not here.
 
 ## Fonts
 
 A font is its TFM file, `NAME.tfm`, looked for beside the input, then in the
-current directory, then in the bundle's `resources/tfm/`. `resources/` holds
-files as their authors published them: `cmr10.tfm` is Computer Modern Roman
-at 10 points, by Donald E. Knuth.
+current directory, then in the bundle's `resources/tfm/`, which has the
+fonts `plain.tex` loads.
+
+`resources/` holds files as their authors published them, unchanged:
+`plain.tex`, `hyphen.tex` and the metrics of Computer Modern and of the
+`manfnt` symbols, all by Donald E. Knuth.
 
 ## Tests
 

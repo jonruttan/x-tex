@@ -115,19 +115,18 @@ was met on.
 ---
     ("! Illegal unit of measure (pt inserted).\nl.1" "! Illegal unit of measure (pt inserted).\nl.1" "! Illegal unit of measure (replaced by filll).\nl.1")
 
-### a length past TeX's largest, written out and reached by arithmetic
+### a length past TeX's largest, written out, and a product or a quotient past it
 
 ```tex
 (def run (fn (_ text) (guard (e (e msg)) (tex-text text ()))))
 (write (list (run "\\dimen0=16384pt")
              (run "\\dimen0=600cm")
-             (run "\\dimen0=16000pt \\advance\\dimen0 by 16000pt")
              (run "\\dimen0=16000pt\n\\multiply\\dimen0 by 2")
              (run "\\skip0=1pt plus 9000pt \\multiply\\skip0 2")
              (run "\\dimen0=1pt \\divide\\dimen0 by 0")))
 ```
 ---
-    ("! Dimension too large.\nl.1" "! Dimension too large.\nl.1" "! Arithmetic overflow.\nl.1" "! Arithmetic overflow.\nl.2" "! Arithmetic overflow.\nl.1" "! Arithmetic overflow.\nl.1")
+    ("! Dimension too large.\nl.1" "! Dimension too large.\nl.1" "! Arithmetic overflow.\nl.2" "! Arithmetic overflow.\nl.1" "! Arithmetic overflow.\nl.1")
 
 ### a magnification changed after a true unit used it, a font at no size, and \ifdim without a relation
 
@@ -178,7 +177,7 @@ was met on.
              (run "\\setbox0\\hbox{\\spacefactor=0 }")))
 ```
 ---
-    ("! A <box> was supposed to be here.\nl.1" "! Incompatible list can't be unboxed.\nl.1" "! Improper \\prevdepth.\nl.1" "! Bad space factor.\nl.1")
+    ("! A <box> was supposed to be here.\nl.1" "! Incompatible list can't be unboxed.\nl.1" "! Improper \\prevdepth.\nl.1" "! Bad space factor (0).\nl.1")
 
 ### a box on the page with no \shipout waits for the page builder
 
@@ -187,6 +186,86 @@ was met on.
 ```
 ---
     "! x-tex does not yet have the page builder.\nl.1"
+
+## codes, fonts and math glue
+
+### a number past its range: a code, a math family, a math character, a register and a character
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text text ()))))
+(write (list (run "\\lccode`a=256")
+             (run "\\delcode`a=16777216")
+             (run "\\mathcode`a=32769")
+             (run "\\textfont16=\\nullfont")
+             (run "\\mathchardef\\a=32768")
+             (run "\\count256=1")
+             (run "\\catcode256=1")))
+```
+---
+    ("! Invalid code (256), should be in the range 0..255.\nl.1" "! Invalid code (16777216), should be at most 16777215.\nl.1" "! Invalid code (32769), should be in the range 0..32768.\nl.1" "! Bad number (16).\nl.1" "! Bad mathchar (32768).\nl.1" "! Bad register code (256).\nl.1" "! Bad character code (256).\nl.1")
+
+### no font where one must be named, a parameter a font does not have, and a math character in text
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
+(write (list (run "\\skewchar\\relax=1")
+             (run "\\font\\a=cmr10 \\fontdimen8\\nullfont=1pt")
+             (run "\\font\\a=cmr10 \\font\\b=cmr10 scaled 2000 \\dimen0=\\fontdimen8\\a")
+             (run "\\mathchardef\\a=\"1234 \\hbox{\\a}")))
+```
+---
+    ("! Missing font identifier.\nl.1" "! Font \\nullfont has only 7 fontdimen parameters.\nl.1" "! Font \\a has only 7 fontdimen parameters.\nl.1" "! Missing $ inserted.\nl.1")
+
+### math glue is no other glue, and its unit is mu
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text text ()))))
+(write (list (run "\\muskip0=\\skip0")
+             (run "\\skip0=\\muskip0")
+             (run "\\dimen0=\\muskip0")
+             (run "\\muskip0=1pt")))
+```
+---
+    ("! Incompatible glue units.\nl.1" "! Incompatible glue units.\nl.1" "! Incompatible glue units.\nl.1" "! Illegal unit of measure (mu inserted).\nl.1")
+
+## the end of a list, and words
+
+### nothing to take off the page, and what can only be read
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text text ()))))
+(write (list (run "\\unkern")
+             (run "\\unpenalty")
+             (run "\\lastbox")
+             (run "\\lastpenalty")
+             (run "\\/")))
+```
+---
+    ("! You can't use `\\unkern' in vertical mode.\nl.1" "! You can't use `\\unpenalty' in vertical mode.\nl.1" "! You can't use `\\lastbox' in vertical mode.\nl.1" "! You can't use `\\lastpenalty' in vertical mode.\nl.1" "! You can't use `\\/' in vertical mode.\nl.1")
+
+### \errmessage, and words that are not patterns or hyphenated words
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
+(write (list (run "\\def\\a{here}\\errmessage{Stop \\a}")
+             (run "\\patterns{a1b \\relax}")
+             (run "\\patterns{a12b}")
+             (run "\\hyphenation{ab-c d3}")
+             (run "\\hyphenation{a\\relax}")))
+```
+---
+    ("! Stop here.\nl.1" "! Bad \\patterns.\nl.1" "! Nonletter.\nl.1" "! Not a letter.\nl.1" "! Improper \\hyphenation will be flushed.\nl.1")
+
+### what waits for a later part of x-tex
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
+(write (list (run "\\special{x}")
+             (run "\\setbox0\\vsplit0 to 1pt")
+             (run "\\noindent")))
+```
+---
+    ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1" "! x-tex does not yet have \\vsplit.\nl.1" "! x-tex does not yet have paragraphs.\nl.1")
 
 ## a string set
 

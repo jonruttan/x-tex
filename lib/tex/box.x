@@ -25,8 +25,8 @@
 (import tex/vec vref vset!)
 (import tex/state
   t-counts d-hfuzz d-overfull-rule dimen-par spec-width spec-stretch spec-shrink
-  spec-stretch-order spec-shrink-order d-h-offset d-v-offset t-fonts t-dvi tx cell-value
-  tex-error tex-missing i-mag i-time i-day i-month i-year int-par)
+  spec-stretch-order spec-shrink-order d-h-offset d-v-offset t-last-badness i-hbadness i-vbadness
+  t-fonts t-dvi tx tx! cell-value tex-error tex-missing i-mag i-time i-day i-month i-year int-par)
 (import tex/arith real-zero real-one real-ratio real-times-round)
 (import tex/tfm tfm-width tfm-height tfm-depth)
 (import tex/dvi dvi-here dvi-synch-h! dvi-synch-v! dvi-prune! dvi-push! dvi-pop! dvi-place dvi-place! dvi-font! dvi-char!
@@ -34,7 +34,7 @@
 (import x/core/doors int+ int- int* int/ int% int< int= int&)
 
 (def n-hlist 0) (def n-vlist 1) (def n-rule 2) (def n-ligature 6) (def n-glue 10) (def n-kern 11)
-(def n-char 16)
+(def n-char 16) (def n-penalty 12)
 
 ; A rule's dimension left to run: it takes the size of the box the rule
 ; is in (tex.web 138).
@@ -48,6 +48,10 @@
 (def glue-node (fn (_ spec) (Vector of n-glue spec 0)))
 ; A rule has a box's first slots, so its size is read as a box's is.
 (def rule-node (fn (_ width depth height) (Vector of n-rule width depth height)))
+; A penalty says how bad a place is to break at; in a box it takes no room.
+(def penalty-node (fn (_ n) (Vector of n-penalty n)))
+; An empty horizontal box WIDTH wide.
+(def null-box (fn (_ width) (Vector of n-hlist width 0 0 0 () 0 0 real-zero)))
 
 (def box-width (fn (_ b) (vref 1 b)))
 (def box-depth (fn (_ b) (vref 2 b)))
@@ -71,33 +75,53 @@
     (match ((not (int= 0 (vref 3 totals))) 3) ((not (int= 0 (vref 2 totals))) 2)
            ((not (int= 0 (vref 1 totals))) 1) (#t 0))))
 
+; How bad it is to stretch or shrink glue that has S of give by T: about
+; 100 (T/S)^3, and 10000 past any sense (tex.web 108).
+(def %badness
+  (fn (_ t s)
+    (match ((int= t 0) 0)
+           ((int< s 1) 10000)
+           (#t ((fn (_ r) (if (int< 1290 r) 10000 (int/ (int+ (int* r (int* r r)) 131072) 262144)))
+                (match ((int< t 7230585) (int/ (int* t 297) s))
+                       ((int< 1663496 s) (int/ t (int/ s 297)))
+                       (#t t)))))))
+
 ; How a box's glue is set to make up X, what the box is to measure less
-; what its nodes do: (SIGN ORDER RATIO), the sign 1 for stretching and 2
-; for shrinking.  STRETCH and SHRINK are the totals by order of infinity,
-; and only glue of the highest order present moves.  A box with finite
-; shrink too little for it is overfull: the glue shrinks all it can and no
-; more, and when HORIZONTAL? and \overfullrule is above zero TeX marks it
-; with a rule (tex.web 657-667, 672-678).
+; what its nodes do: (SIGN ORDER RATIO RULE?), the sign 1 for stretching
+; and 2 for shrinking.  STRETCH and SHRINK are the totals by order of
+; infinity, and only glue of the highest order present moves.  A box with
+; finite shrink too little for it is overfull: the glue shrinks all it can
+; and no more, and RULE? says TeX marks the box with a rule, which it does
+; when HORIZONTAL?, \overfullrule is above zero and the box is over by
+; more than \hfuzz.  How bad the glue's setting is is left for \badness:
+; stretched glue's only when BAD, \hbadness or \vbadness, is under 10000,
+; for above that TeX does not look (tex.web 657-667, 672-678).
 (def %glue-set
-  (fn (_ t x stretch shrink nodes horizontal?)
+  (fn (_ t x stretch shrink nodes horizontal? bad)
+    (def finite? (fn (_ o) (if (int= o 0) (not (null? nodes)) #f)))
+    (tx! t t-last-badness 0)
     (match
-      ((int= x 0) (list 0 0 real-zero))
+      ((int= x 0) (list 0 0 real-zero #f))
       ((int< 0 x)
         ((fn (_ o)
-           (if (int= 0 (vref o stretch)) (list 0 o real-zero) (list 1 o (real-ratio x (vref o stretch)))))
+           (when (if (int< bad 10000) (finite? o) #f) (tx! t t-last-badness (%badness x (vref 0 stretch))))
+           (if (int= 0 (vref o stretch)) (list 0 o real-zero #f) (list 1 o (real-ratio x (vref o stretch)) #f)))
          (%highest stretch)))
       (#t
         ((fn (_ o)
-           (match
-             ((int= 0 (vref o shrink)) (list 0 o real-zero))
-             ((if (int= o 0) (if (int< (vref o shrink) (int- 0 x)) (not (null? nodes)) #f) #f)
-               (do (when (if horizontal?
-                             (if (int< 0 (dimen-par t d-overfull-rule))
-                                 (int< (dimen-par t d-hfuzz) (int- (int- 0 x) (vref 0 shrink))) #f)
-                             #f)
-                     (tex-missing t "the rule that marks an overfull box"))
-                   (list 2 o real-one)))
-             (#t (list 2 o (real-ratio (int- 0 x) (vref o shrink))))))
+           (def over? (if (finite? o) (int< (vref 0 shrink) (int- 0 x)) #f))
+           (def rule?
+             (if over?
+                 (if horizontal?
+                     (if (int< 0 (dimen-par t d-overfull-rule))
+                         (int< (dimen-par t d-hfuzz) (int- (int- 0 x) (vref 0 shrink))) #f)
+                     #f)
+                 #f))
+           (match (over? (tx! t t-last-badness 1000000))
+                  ((finite? o) (tx! t t-last-badness (%badness (int- 0 x) (vref 0 shrink)))))
+           (match ((int= 0 (vref o shrink)) (list 0 o real-zero rule?))
+                  (over? (list 2 o real-one rule?))
+                  (#t (list 2 o (real-ratio (int- 0 x) (vref o shrink)) #f))))
          (%highest shrink))))))
 
 ; The stretch and the shrink of glue G are added to the totals.
@@ -141,13 +165,19 @@
                              (if (int< h (int- (box-height n) s)) (int- (box-height n) s) h)
                              (if (int< d (int+ (box-depth n) s)) (int+ (box-depth n) s) d)))
                      (%shift n)))
+                  ((int= kind n-penalty) (self (rest l) w h d))
                   (#t (tex-missing t "every kind of node in a horizontal box"))))
               (first l)))))
        nodes 0 0 0))
     (def natural (first size))
     (def w (if exactly? width (int+ natural width)))
-    (def set (%glue-set t (int- w natural) stretch shrink nodes #t))
-    (Vector of n-hlist w (first (rest (rest size))) (first (rest size)) 0 nodes
+    (def set (%glue-set t (int- w natural) stretch shrink nodes #t (int-par t i-hbadness)))
+    ; An overfull box is marked with a rule at its end, as high and as
+    ; deep as the box (tex.web 666).
+    (Vector of n-hlist w (first (rest (rest size))) (first (rest size)) 0
+            (if (first (rest (rest (rest set))))
+                (List append nodes (list (rule-node (dimen-par t d-overfull-rule) rule-running rule-running)))
+                nodes)
             (first set) (first (rest set)) (first (rest (rest set))))))
 
 ; The list NODES as a vertical box: as wide as the widest of its nodes,
@@ -174,13 +204,14 @@
                     (do (%total! (vref 1 n) stretch shrink)
                         (self (rest l) (int+ x (int+ d (spec-width (vref 1 n)))) 0 w)))
                   ((int= kind n-kern) (self (rest l) (int+ x (int+ d (vref 1 n))) 0 w))
+                  ((int= kind n-penalty) (self (rest l) x d w))
                   (#t (tex-missing t "every kind of node in a vertical box"))))
               (first l)))))
        nodes 0 0 0))
     (def d (first (rest size)))
     (def natural (if (int< most d) (int- (int+ (first size) d) most) (first size)))
     (def h (if exactly? height (int+ natural height)))
-    (def set (%glue-set t (int- h natural) stretch shrink nodes #f))
+    (def set (%glue-set t (int- h natural) stretch shrink nodes #f (int-par t i-vbadness)))
     (Vector of n-vlist (first (rest (rest size))) (if (int< most d) most d) h 0 nodes
             (first set) (first (rest set)) (first (rest (rest set))))))
 
@@ -264,6 +295,7 @@
                          (dvi-place! d place))
                        (dvi-place d)))
                     (self (rest l) (int+ at (box-width n)) given total)))
+              ((int= kind n-penalty) (self (rest l) at given total))
               (#t (tex-missing t "every kind of node on a page"))))
           (first l))))
      (box-list box) h 0 0)
@@ -310,6 +342,7 @@
                         (dvi-place d))
                        (self (rest l) (int+ base (box-depth n)) given total))
                      (int+ at (box-height n))))))
+              ((int= kind n-penalty) (self (rest l) at given total))
               (#t (tex-missing t "every kind of node on a page"))))
           (first l))))
      (box-list box) (int- v (box-height box)) 0 0)
@@ -341,5 +374,5 @@
     (dvi-end-page! d)))
 
 (provide tex/box n-hlist n-vlist n-rule n-ligature n-glue n-kern n-char node-kind char-node ligature-node
-         kern-node glue-spec glue-node rule-node rule-running box-width box-depth box-height box-shift
+         kern-node glue-spec glue-node rule-node rule-running box-width box-depth box-height box-shift n-penalty penalty-node null-box
          box-list box-copy box-vtop! hpack vpack ship-out)

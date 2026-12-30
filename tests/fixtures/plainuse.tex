@@ -1,0 +1,113 @@
+% tests/fixtures/plainuse.tex -- plain.tex loaded, and boxes built with its macros
+%
+% Nothing here starts a paragraph: every page is a box shipped out by hand.
+\input plain
+\year=2026 \month=12 \day=30 \time=0
+\magnification=\magstephalf
+
+% the fonts plain loads, a font's italic correction, and plain's kerned logo
+\shipout\hbox{Hello, \TeX! \bf bold \it italic\/ \rm roman \sl slanted\/ \tt type ?` \rm ---}
+
+% plain's lines
+\shipout\vbox{\line{left\hfil right}\centerline{middle}\leftline{l}\rightline{r}
+  \hbox{a\rlap{b}c\llap{d}e\quad f\qquad g\enspace h\thinspace i\negthinspace j}}
+
+% struts, rules and the skips between lines
+\def\boxit#1{\vbox{\hrule\hbox{\vrule\kern3pt\vbox{\kern3pt#1\kern3pt}\kern3pt\vrule}\hrule}}
+\shipout\vbox{\boxit{\hbox{\strut boxed\ text}}\smallskip\hbox{x}\medskip\hbox{y}\bigskip
+  \hbox{z\_\&\#\$\%\ae\oe\o\ss\i\j\AE\OE\O\lq\rq\lbrack\rbrack}}
+
+% plain's allocation, \newif and \loop
+\newcount\n \newdimen\d \newskip\s \newbox\b \newtoks\t \newif\ifdone
+\newread\r \newwrite\w \newfam\myfam \newlanguage\l \newmuskip\m
+\n=0 \t={ab}
+\setbox\b\hbox{\loop\ifnum\n<5 \advance\n by1 \number\n\the\t\quad\repeat}
+\d=\wd\b
+\shipout\vbox{\box\b\hbox to\d{\donetrue\ifdone yes\else no\fi\hfil\romannumeral\n\hfil
+  \number\r\number\w\number\myfam\number\l\number\allocationnumber}}
+\global\advance\pageno by 1
+
+% a box too full is marked with a rule, unless it is over by less than \hfuzz
+\shipout\vbox{\hbox to 20pt{overfull box}\hbox to 0pt{abc}\hbox to 9.95pt{\kern10pt}
+  \hbox to 5pt{a\hskip 3pt minus 1pt}\overfullrule=0pt \hbox to 5pt{no rule}}
+\advancepageno
+
+% how bad a box's glue was
+\newcount\bada \newcount\badb \newcount\badc \newcount\badd \newcount\bade \newcount\badf
+\setbox0\hbox to 12pt{\kern10pt\hskip 0pt plus 3pt}\bada=\badness
+\setbox0\hbox to 20pt{\kern10pt\hskip 0pt plus 3pt}\badb=\badness
+\setbox0\hbox to 9pt{\kern10pt\hskip 0pt minus 2pt}\badc=\badness
+{\hbadness=50 \setbox0\hbox to 9pt{\kern10pt\hskip 0pt minus 2pt}\global\badd=\badness}
+\setbox0\hbox to 5pt{\kern10pt\hskip 0pt minus 2pt}\bade=\badness
+\setbox0\vbox to 30pt{\hbox{a}\vskip 0pt plus 7pt}\badf=\badness
+\shipout\hbox{\number\bada\ \number\badb\ \number\badc\ \number\badd\ \number\bade\ \number\badf\
+  \setbox0\hbox to 30pt{a\hfil}\number\badness\ \setbox0\hbox{}\number\badness}
+\advancepageno
+
+% \uppercase and \lowercase, of characters and of an active character
+{\catcode`\*=13 \uccode`\~=`\* \uppercase{\gdef~}{star}}
+\shipout\hbox{\uppercase{abc \lowercase{DEF} ghi \ae}\uccode`a=`z \uppercase{aba}
+  \lccode`Q=`q \lowercase{Q\TeX}{\catcode`\*=13 *}}
+\advancepageno
+
+% \afterassignment, \aftergroup and \futurelet
+\def\x{X}\def\y{Y}
+\def\peek{\futurelet\next\show}\def\show{\ifx\next a\x\else\y\fi}
+\shipout\hbox{\afterassignment\x \count255=7 \number\count255\
+  \afterassignment\x \setbox0\hbox{a}\box0\
+  {\aftergroup\x\aftergroup\y z}\ \hbox{\aftergroup\y a}\ \begingroup\aftergroup\x b\endgroup\
+  \peek a\peek b\ a\hglue 5pt plus 1pt b}
+\advancepageno
+
+% the end of the list: penalties, and what \unskip, \unkern and \unpenalty take
+\shipout\hbox{a\hskip 3pt plus 1pt\skip0=\lastskip\unskip b\kern2pt\dimen2=\lastkern\unkern
+  c\penalty5 \count1=\lastpenalty\unpenalty d\nobreak\ e~f\break\allowbreak\
+  \the\skip0\ \the\dimen2\ \number\count1\ \the\lastskip\ \the\lastkern\ \number\lastpenalty
+  \kern1pt\unskip\unpenalty\hskip1pt\unkern\penalty7 \number\lastpenalty
+  \hbox{g}\setbox1\lastbox h\box1 \setbox1\lastbox\ifvoid1 void\fi}
+\advancepageno
+
+% a font's parameters and its two characters, by name and by family
+\font\big=cmr10 scaled 2000
+\shipout\vbox{\hbox{\the\fontdimen2\tenrm\ \the\fontdimen6\tenbf\ \number\hyphenchar\tentt\
+    \number\skewchar\teni\ \number\hyphenchar\tenrm\ \number\skewchar\tenrm\
+    \number\hyphenchar\nullfont\ \number\skewchar\nullfont}
+  \hbox{\fontname\tenrm\ \fontname\font\ \fontname\big\ \fontname\nullfont\ \fontname\textfont1}
+  \hbox{\tt \expandafter\string\the\font\ \expandafter\string\the\textfont1
+    \expandafter\string\the\scriptfont\bffam\ \expandafter\string\the\big
+    \expandafter\string\the\nullfont\ \expandafter\string\the\scriptscriptfont15}
+  \hbox{{\big a b}\fontdimen2\big=10pt {\big a b}\fontdimen 30\big=5pt \the\fontdimen30\big\
+    \the\fontdimen29\big\ \hyphenchar\big=`\+ \skewchar\big=`\* \number\hyphenchar\big\
+    \number\skewchar\big\ {\fontdimen6\big=3pt}\dimen0=1em \big\dimen2=1em \rm\the\dimen0\ \the\dimen2}
+  \hbox{\textfont\myfam=\tenbf {\scriptfont\myfam=\tentt}\fontname\textfont\myfam\
+    \fontname\scriptfont\myfam}}
+\advancepageno
+
+% the code tables and math glue
+\mathchardef\mc="1234
+\muskipdef\mm=5
+\shipout\vbox{\hbox{\number\mathcode`a \ \number\mathcode`1 \ \number\mathcode`+ \ \number\delcode`( \
+    \number\delcode`a \ \number\lccode`A \ \number\uccode`a \ \number\lccode`1 \ \number\mc\
+    \number\sfcode`. \ \number\catcode`\~}
+  \hbox{\the\thinmuskip\ \the\medmuskip\ \the\thickmuskip}
+  \hbox{\muskip3=2\thinmuskip \the\muskip3 \ \mm=1mu plus 1fil minus 2.5mu \advance\mm by \thinmuskip
+    \the\mm\ \multiply\mm by 2 \the\mm\ \divide\mm by 3 \the\mm\ \m=-\mm \the\m\
+    \muskip7=1.5\mm \the\muskip7 \ \mm=\muskip3 \the\mm}}
+\advancepageno
+
+% \indent and \noindent in a box, \ignorespaces, and the line TeX is reading
+\shipout\hbox{\indent a\ignorespaces    b\noindent c \number\inputlineno
+  \number\inputlineno}
+\advancepageno
+
+% boxes with nothing in them but their size
+\shipout\vbox{\hbox{a\phantom{bc}d\hphantom{ef}g\vphantom{(}h\smash{j}k}
+  \offinterlineskip\hbox{p}\hbox{q}\vglue 3pt plus 1pt \hbox{r}\nointerlineskip\hbox{s}
+  \openup 2pt \hbox{t}\hbox{u}}
+\advancepageno
+
+% what a run says changes no page
+\message{a message}\immediate\write16{written}\immediate\write-1{to the log}\wlog{and so is this}
+\newlinechar=`\^^J \message{two^^Jlines}
+\shipout\hbox{{\obeyspaces a  b}\folio}
+\end

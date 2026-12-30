@@ -15,16 +15,20 @@
 (import tex/vec vref vset!)
 (import tex/state
   c-relax c-left-brace c-right-brace c-spacer c-other-char c-min-internal c-char-given
-  c-assign-int c-def-code c-max-internal c-max-command c-register t-expand tick! cs-token? tok<?
-  c-assign-dimen c-assign-glue t-radix registers spec-make spec-width spec-stretch spec-shrink
-  spec-stretch-order spec-shrink-order prepare-mag! c-toks-register c-assign-toks t-naming
-  c-set-aux c-set-box-dimen t-boxes t-fonts t-cur-font t-cmd t-chr t-cs t-tok t-align t-nest tx
-  tx! cell-value cell-code tex-error tex-missing i-mag int-par cat-code sf-code)
+  c-assign-int c-def-code c-set-font c-def-font c-max-internal c-max-command c-register t-expand
+  tick! cs-token? tok<? c-assign-dimen c-assign-glue t-radix registers spec-make spec-width
+  spec-stretch spec-shrink spec-stretch-order spec-shrink-order spec-zero prepare-mag!
+  c-toks-register c-assign-toks t-naming c-set-aux c-set-box-dimen t-boxes c-math-given
+  c-last-item c-assign-mu-glue c-assign-font-dimen c-assign-font-int c-def-family t-fams
+  t-font-ids t-font-ints code-of t-last-badness t-fonts t-font-count t-cur-font t-cmd t-chr t-cs
+  t-tok t-align t-nest t-font-glue tx tx! cell-value cell-name cell-code tex-error tex-missing
+  i-mag i-escape-char int-par)
 (import tex/arith xn-over-d round-decimals nx-plus-y)
-(import tex/tfm tfm-param)
-(import tex/mouth get-next back-input! back-list!)
+(import tex/tfm tfm-params tfm-params!)
+(import tex/box node-kind n-glue n-kern n-penalty)
+(import tex/mouth get-next back-input! back-list! line-number)
 (import x/codec/bytes)
-(import x/core/doors int+ int- int* int/ int% int< int= char->int str-byte-ref)
+(import x/core/doors int+ int- int* int/ int% int< int= char->int str-byte-ref str-byte-len str-byte-sub)
 
 ; A character token's number: other characters start at 3072 and letters
 ; at 2816.
@@ -99,17 +103,88 @@
 (def %internal?
   (fn (_ t) (if (int< (tx t t-cmd) c-min-internal) #f (not (int< c-max-internal (tx t t-cmd))))))
 
+; The parameters of the font numbered F, a vector with the first at 0.
+(def %font-params
+  (fn (_ t f) (if (int= f 0) (vref 2 ((tx t t-font-ints) get 0)) (tfm-params ((tx t t-fonts) get f)))))
+
+; Parameter N of the font numbered F, 0 for one it does not have.
+(def font-param
+  (fn (_ t f n) ((fn (_ ps) (if (int< (Vector length ps) n) 0 (vref (int- n 1) ps))) (%font-params t f))))
+
+; The font a font identifier names, its number: \font is the current
+; one, a font's selector its own, and \textfont and its kin a family's
+; (tex.web 577).
+(def scan-font-ident
+  (fn (_ t)
+    (get-non-blank t)
+    (def cmd (tx t t-cmd))
+    (match ((int= cmd c-def-font) (cell-value (tx t t-cur-font)))
+           ((int= cmd c-set-font) (tx t t-chr))
+           ((int= cmd c-def-family)
+             ((fn (_ size) (cell-value (vref (int+ size (scan-four-bit-int t)) (tx t t-fams)))) (tx t t-chr)))
+           (#t (tex-error t "Missing font identifier")))))
+
+; The font numbered F as TeX names it in a message.
+(def %font-name
+  (fn (_ t f)
+    (def w (Bytes writer))
+    ((fn (_ c) (unless (if (int< c 0) #t (int< 255 c)) (Bytes put-u8 w c))) (int-par t i-escape-char))
+    ((fn (_ name) (Bytes put w (list name 0 (str-byte-len name)))) (cell-name ((tx t t-font-ids) get f)))
+    ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Bytes written w))))
+
+; The place of a font's parameter, read as its number and the font:
+; (PARAMETERS . INDEX).  The font loaded last is given more parameters
+; when it has too few, all zero; and when WRITING? the space between
+; words, the glue made of it is made again (tex.web 578-580).
+(def scan-font-dimen
+  (fn (_ t writing?)
+    (def n (scan-int t))
+    (def f (scan-font-ident t))
+    (def ps (%font-params t f))
+    (def has (Vector length ps))
+    (when (if writing? (if (int< 1 n) (int< n 5) #f) #f) ((tx t t-font-glue) set! f ()))
+    (match
+      ((if (int< 0 n) (not (int< has n)) #f) (pair ps (int- n 1)))
+      ((if (int< 0 n) (int= f (tx t t-font-count)) #f)
+        ((fn (_ more)
+           ((fn (self i) (when (int< i has) (do (vset! i (vref i ps) more) (self (int+ i 1))))) 0)
+           (if (int= f 0) (vset! 2 more ((tx t t-font-ints) get 0)) (tfm-params! ((tx t t-fonts) get f) more))
+           (pair more (int- n 1)))
+         (Vector make n 0)))
+      (#t (tex-error t (Str8 append "Font " (%font-name t f) " has only " (Str8 str has) " fontdimen parameters"))))))
+
 ; The internal quantity the token last read names, (LEVEL . VALUE): level
-; 0 a whole number, 1 a dimension, 2 glue, 3 a token list (tex.web 413).
+; 0 a whole number, 1 a dimension, 2 glue, 3 math glue, 4 a font, its
+; number, and 5 a token list (tex.web 410, 413).
 (def scan-internal
   (fn (_ t)
     (def cmd (tx t t-cmd))
     (match ((int= cmd c-assign-int) (pair 0 (cell-value (tx t t-chr))))
            ((int= cmd c-assign-dimen) (pair 1 (cell-value (tx t t-chr))))
            ((int= cmd c-assign-glue) (pair 2 (cell-value (tx t t-chr))))
-           ((int= cmd c-assign-toks) (pair 3 (cell-value (tx t t-chr))))
-           ((int= cmd c-toks-register) (pair 3 (cell-value (vref (scan-eight-bit-int t) (registers t 3)))))
-           ((int= cmd c-char-given) (pair 0 (tx t t-chr)))
+           ((int= cmd c-assign-mu-glue) (pair 3 (cell-value (tx t t-chr))))
+           ((int= cmd c-assign-toks) (pair 5 (cell-value (tx t t-chr))))
+           ((int= cmd c-toks-register) (pair 5 (cell-value (vref (scan-eight-bit-int t) (registers t 5)))))
+           ((if (int= cmd c-char-given) #t (int= cmd c-math-given)) (pair 0 (tx t t-chr)))
+           ((int= cmd c-assign-font-dimen)
+             ((fn (_ place) (pair 1 (vref (rest place) (first place)))) (scan-font-dimen t #f)))
+           ((int= cmd c-assign-font-int)
+             ((fn (_ which) (pair 0 (vref which ((tx t t-font-ints) get (scan-font-ident t))))) (tx t t-chr)))
+           ; A font's identifier is the font's number.
+           ((if (int= cmd c-def-family) #t (if (int= cmd c-set-font) #t (int= cmd c-def-font)))
+             (do (back-input! t) (pair 4 (scan-font-ident t))))
+           ; What the list being built ends with: \lastpenalty, \lastkern
+           ; and \lastskip are nothing when it ends with something else.
+           ; Then \inputlineno and \badness (tex.web 424).
+           ((int= cmd c-last-item)
+             ((fn (_ which tail)
+                (def kind (if (null? tail) -1 (node-kind tail)))
+                (match ((int= which 0) (pair 0 (if (int= kind n-penalty) (vref 1 tail) 0)))
+                       ((int= which 1) (pair 1 (if (int= kind n-kern) (vref 1 tail) 0)))
+                       ((int= which 2) (pair 2 (if (int= kind n-glue) (vref 1 tail) spec-zero)))
+                       ((int= which 3) (pair 0 (line-number t)))
+                       (#t (pair 0 (tx t t-last-badness)))))
+              (tx t t-chr) ((fn (_ l) (if (null? l) () (first l))) (vref 1 (first (tx t t-nest))))))
            ; \wd, \ht and \dp of a box register, nothing when it is void.
            ((int= cmd c-set-box-dimen)
              ((fn (_ which)
@@ -128,18 +203,18 @@
            ((int= cmd c-register)
              ((fn (_ kind) (pair kind (cell-value (vref (scan-eight-bit-int t) (registers t kind))))) (tx t t-chr)))
            ((int= cmd c-def-code)
-             (match ((eq? (tx t t-chr) (lit cat)) (pair 0 (cat-code t (scan-char-num t))))
-                    ((eq? (tx t t-chr) (lit sf)) (pair 0 (sf-code t (scan-char-num t))))
-                    (#t (tex-missing t "every code table as a number"))))
+             ((fn (_ table) (pair 0 (code-of t table (scan-char-num t)))) (tx t t-chr)))
            (#t (tex-missing t "every internal quantity")))))
 
 ; The same, made no more than LEVEL: glue counts as its width where a
 ; dimension is wanted, and a dimension as its scaled points where a whole
-; number is (tex.web 429).
+; number is; a font or a token list is no number, and math glue is no
+; other kind of glue (tex.web 429).
 (def %internal-to
   (fn (_ t level)
     ((fn (_ got)
-       (match ((if (int= (first got) 3) (int< level 3) #f) (tex-error t "Missing number, treated as zero"))
+       (match ((if (int< 3 (first got)) (int< level 5) #f) (tex-error t "Missing number, treated as zero"))
+              ((if (int= (first got) 3) (int< level 3) #f) (tex-error t "Incompatible glue units"))
               ((if (int= (first got) 2) (int< level 2) #f) (pair (if (int< level 1) 0 1) (spec-width (rest got))))
               ((if (int= (first got) 1) (int< level 1) #f) (pair 0 (rest got)))
               (#t got)))
@@ -204,19 +279,30 @@
            (match ((%other? t 39) 8) ((%other? t 34) 16) (#t 10))))))
     (if negative? (int- 0 value) value)))
 
+; TeX's error for a number N out of its range: the words WHAT and the
+; number (tex.web 91).
+(def %bad (fn (_ t what n) (tex-error t (Str8 append what " (" (Str8 str n) ")"))))
+
 ; A character's number, 0 to 255 (tex.web 434).
 (def scan-char-num
   (fn (_ t)
     (def n (scan-int t))
-    (when (if (int< n 0) #t (int< 255 n)) (tex-error t "Bad character code"))
+    (when (if (int< n 0) #t (int< 255 n)) (%bad t "Bad character code" n))
     n))
 
 ; A register's number, 0 to 255 (tex.web 433).
 (def scan-eight-bit-int
   (fn (_ t)
     (def n (scan-int t))
-    (when (if (int< n 0) #t (int< 255 n)) (tex-error t "Bad register code"))
+    (when (if (int< n 0) #t (int< 255 n)) (%bad t "Bad register code" n))
     n))
+
+; A number from 0 to 15, a math family's, and one from 0 to 32767, a math
+; character's (tex.web 434, 436).
+(def scan-four-bit-int
+  (fn (_ t) ((fn (_ n) (when (if (int< n 0) #t (int< 15 n)) (%bad t "Bad number" n)) n) (scan-int t))))
+(def scan-fifteen-bit-int
+  (fn (_ t) ((fn (_ n) (when (if (int< n 0) #t (int< 32767 n)) (%bad t "Bad mathchar" n)) n) (scan-int t))))
 
 ; --- dimensions and glue -----------------------------------------------------
 
@@ -264,8 +350,13 @@
 ; make it: (VALUE . ORDER), the order past 0 for fil, fill or filll, which
 ; INF? allows (tex.web 453-460).
 (def %units
-  (fn (_ t inf? v f)
-    (def font ((fn (_ n) (if (int= n 0) () ((tx t t-fonts) get n))) (cell-value (tx t t-cur-font))))
+  (fn (_ t mu? inf? v f)
+    (def font (cell-value (tx t t-cur-font)))
+    ; Math glue's width, the only internal quantity that is in math units.
+    (def mu-width
+      (fn (_ got)
+        (unless (int= (first got) 3) (tex-error t "Incompatible glue units"))
+        (spec-width (rest got))))
     ; V and F of a unit that is U scaled points.
     (def of
       (fn (_ u)
@@ -285,12 +376,15 @@
       (#t
         (do (get-non-blank t)
             (match
-              ((%internal? t) (of (rest (%internal-to t 1))))
+              ((%internal? t) (of (if mu? (mu-width (%internal-to t 3)) (rest (%internal-to t 1)))))
               (#t
                 (do (back-input! t)
                     (match
-                      ((scan-keyword t "em") (space-after (of (if (null? font) 0 (tfm-param font 6)))))
-                      ((scan-keyword t "ex") (space-after (of (if (null? font) 0 (tfm-param font 5)))))
+                      (mu?
+                        (if (scan-keyword t "mu") (space-after (whole (pair v f)))
+                            (tex-error t "Illegal unit of measure (mu inserted)")))
+                      ((scan-keyword t "em") (space-after (of (font-param t font 6))))
+                      ((scan-keyword t "ex") (space-after (of (font-param t font 5))))
                       (#t
                         ((fn (_ vf)
                            (def as (fn (_ num den) (whole (%convert (first vf) (rest vf) num den))))
@@ -311,9 +405,10 @@
                                 (#t (pair v f))))))))))))))
 
 ; A dimension: (VALUE . ORDER) (tex.web 448).  With a COEFFICIENT, a
-; whole number already read, only its units are read.
+; whole number already read, only its units are read.  When MU? it is in
+; math units, and when INF? it may be fil, fill or filll.
 (def scan-dimen
-  (fn (_ t inf? coefficient)
+  (fn (_ t mu? inf? coefficient)
     ; (NEGATIVE? VALUE FRACTION WHOLE?): WHOLE? when VALUE is the dimension
     ; itself, an internal one.
     (def head
@@ -323,7 +418,12 @@
           ((fn (_ negative?)
              (match
                ((%internal? t)
-                 ((fn (_ got) (list negative? (rest got) 0 (int= (first got) 1))) (%internal-to t 1)))
+                 ((fn (_ got)
+                    (match ((not mu?) (list negative? (rest got) 0 (int= (first got) 1)))
+                           ((int= (first got) 3) (list negative? (spec-width (rest got)) 0 #t))
+                           ((int= (first got) 0) (list negative? (rest got) 0 #f))
+                           (#t (tex-error t "Incompatible glue units"))))
+                  (%internal-to t (if mu? 3 1))))
                (#t
                  (do (back-input! t)
                      ((fn (_ v) (list negative? v (if (if (int= (tx t t-radix) 10) (%point? t) #f) (%fraction t) 0) #f))
@@ -333,12 +433,12 @@
     (def negative? (if (int< v 0) (not (first head)) (first head)))
     (def got
       (match ((first (rest (rest (rest head)))) (pair (if (int< v 0) (int- 0 v) v) 0))
-             (#t (%units t inf? (if (int< v 0) (int- 0 v) v) (first (rest (rest head)))))))
+             (#t (%units t mu? inf? (if (int< v 0) (int- 0 v) v) (first (rest (rest head)))))))
     (when (not (int< (first got) 1073741824)) (%too-large t))
     (pair (if negative? (int- 0 (first got)) (first got)) (rest got))))
 
 ; A dimension with no fil (tex.web 448).
-(def scan-normal-dimen (fn (_ t) (first (scan-dimen t #f ()))))
+(def scan-normal-dimen (fn (_ t) (first (scan-dimen t #f #f ()))))
 
 ; Glue G with each part negated.
 (def spec-negate
@@ -346,31 +446,35 @@
     (spec-make (int- 0 (spec-width g)) (int- 0 (spec-stretch g)) (int- 0 (spec-shrink g))
                (spec-stretch-order g) (spec-shrink-order g))))
 
-; Glue: a dimension, then plus a stretch and minus a shrink when they are
-; given (tex.web 461).
+; Glue of LEVEL, 2 or 3 for math glue: a dimension, then plus a stretch
+; and minus a shrink when they are given (tex.web 461).
 (def scan-glue
-  (fn (_ t)
+  (fn (_ t level)
+    (def mu? (int= level 3))
     (def negative? (%scan-signs t #f))
+    (def signed (fn (_ v) (if negative? (int- 0 v) v)))
     ; (WHOLE? . VALUE): glue itself when an internal quantity is glue, else
     ; the width.
     (def head
       (match
         ((%internal? t)
           ((fn (_ got)
-             (match ((int= (first got) 2) (pair #t (if negative? (spec-negate (rest got)) (rest got))))
-                    ((int= (first got) 1) (pair #f (if negative? (int- 0 (rest got)) (rest got))))
-                    (#t (pair #f (first (scan-dimen t #f (if negative? (int- 0 (rest got)) (rest got))))))))
-           (%internal-to t 2)))
-        (#t
-          (do (back-input! t)
-              ((fn (_ v) (pair #f (if negative? (int- 0 v) v))) (scan-normal-dimen t))))))
+             (match ((not (int< (first got) 2))
+                      (do (unless (int= (first got) level) (tex-error t "Incompatible glue units"))
+                          (pair #t (if negative? (spec-negate (rest got)) (rest got)))))
+                    ((int= (first got) 1)
+                      (do (when mu? (tex-error t "Incompatible glue units"))
+                          (pair #f (signed (rest got)))))
+                    (#t (pair #f (first (scan-dimen t mu? #f (signed (rest got))))))))
+           (%internal-to t level)))
+        (#t (do (back-input! t) (pair #f (signed (first (scan-dimen t mu? #f ()))))))))
     (match
       ((first head) (rest head))
       (#t
         ((fn (_ stretch)
            ((fn (_ shrink) (spec-make (rest head) (first stretch) (first shrink) (rest stretch) (rest shrink)))
-            (if (scan-keyword t "minus") (scan-dimen t #t ()) (pair 0 0))))
-         (if (scan-keyword t "plus") (scan-dimen t #t ()) (pair 0 0)))))))
+            (if (scan-keyword t "minus") (scan-dimen t mu? #t ()) (pair 0 0))))
+         (if (scan-keyword t "plus") (scan-dimen t mu? #t ()) (pair 0 0)))))))
 
 ; A file's name: the characters up to a space, or to a token that is not
 ; a character (tex.web 526).  While it is read the run says so, for an
@@ -389,5 +493,6 @@
 
 (provide tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals
          scan-left-brace scan-keyword scan-internal scan-int scan-char-num scan-eight-bit-int
-         scan-dimen scan-normal-dimen scan-glue spec-negate
+         scan-dimen scan-normal-dimen scan-glue spec-negate scan-four-bit-int scan-fifteen-bit-int
+         scan-font-ident scan-font-dimen font-param
          scan-file-name)
