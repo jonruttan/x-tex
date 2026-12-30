@@ -158,6 +158,7 @@
                       ((int= (kind s) n-kern) (if (implicit-kern? s) (self (int+ s 1)) #t))
                       ((int= (kind s) n-glue) #t)
                       ((int= (kind s) n-penalty) #t)
+                      ((if (int< 2 (kind s)) (int< (kind s) 6) #f) #t)
                       (#t #f))))
            (match ((if (int< hyphen 0) #t (int< 255 hyphen)) ())
                   ((int< count (int+ left right)) ())

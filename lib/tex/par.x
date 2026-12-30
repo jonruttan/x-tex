@@ -40,7 +40,7 @@
 (import tex/tfm tfm-width)
 (import tex/hyph hyphenate)
 (import tex/box n-rule n-ligature n-glue n-kern n-char n-penalty n-disc n-math node-kind glue-node
-        penalty-node disc-node badness hpack)
+        penalty-node disc-node badness hpack box-migrate)
 (import x/core/doors int+ int- int* int< int=)
 
 ; More demerits than any paragraph has (tex.web 833).
@@ -302,6 +302,8 @@
                          (vref 1 node))
                         (add! 0 (%widths t (vref 3 node)))))
                   ((int= kind n-penalty) (try-break (vref 1 node) 0 i 0))
+                  ; An insertion, a mark and \vadjust take no room.
+                  ((if (int< 2 kind) (int< kind 6) #f) ())
                   (#t (add! 0 (vref 1 node))))
                 (self (int+ i 1) i))
               (vref i v) (node-kind (vref i v)))))
@@ -391,9 +393,12 @@
             (if (if (int= 0 (spec-width left)) (if (int= 0 (spec-stretch left)) (int= 0 (spec-shrink left)) #f) #f) l
                 (pair (glue-node left) l)))
           (List append carry (slice start b ending))))
-       (def box (hpack t nodes (rest (line-shape line)) #t))
+       ; Insertions, marks and the material of \vadjust leave the line
+       ; and follow it (tex.web 889).
+       (def moved (box-migrate nodes))
+       (def box (hpack t (first moved) (rest (line-shape line)) #t))
        (vset! 4 (first (line-shape line)) box)
-       (line! box
+       (line! box (rest moved)
          (if (int= (int+ line 1) best-line) 0
              (int+ (int+ (int+ (int-par t i-inter-line-penalty)
                                (if (int= line (int+ prev-graf 1)) (int-par t i-club-penalty) 0))
@@ -406,7 +411,8 @@
     (int- best-line 1)))
 
 ; The paragraph whose nodes are RECENT, most recent first and not empty,
-; is broken into lines.  Each line is given to LINE! as its box, and the
+; is broken into lines.  Each line is given to LINE! as its box, what
+; left the line to follow it, and the
 ; penalty that follows it, 0 for none; WIDOW is the penalty added before
 ; the paragraph's last line, and PREV-GRAF the lines before its first.
 ; HYPH is what the paragraph is hyphenated by, (LANGUAGE LEFT RIGHT).

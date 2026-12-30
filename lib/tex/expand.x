@@ -28,9 +28,9 @@
   c-max-internal c-max-command c-undefined-cs c-end-cs-name c-expand-after c-no-expand c-if-test
   c-fi-or-else c-cs-name c-convert c-the c-call t-conds t-frozen-relax tok=? tok<? spec-width
   spec-stretch spec-shrink spec-stretch-order spec-shrink-order c-input t-open-input t-force-eof
-  t-naming t-boxes t-font-ids t-null-cs t-fonts t-cmd t-chr t-cs t-tok t-align t-nest t-par tx
-  tx! cell-cmd cell-value cell-name cell-code tex-error tex-missing define! cs-cell i-escape-char
-  int-par cat-code)
+  t-naming t-boxes t-font-ids c-top-bot-mark t-marks t-null-cs t-fonts t-cmd t-chr t-cs t-tok
+  t-align t-nest t-par tx tx! cell-cmd cell-value cell-name cell-code tex-error tex-missing
+  define! cs-cell i-escape-char int-par cat-code)
 (import tex/mouth get-next back-list! back-token! macro-input! noexpand-input! input-file!)
 (import tex/scan get-x-token scan-int scan-internal scan-normal-dimen scan-left-brace scan-file-name
         scan-eight-bit-int scan-font-ident)
@@ -574,6 +574,9 @@
                ((tx t t-naming)
                  (do (back-token! t (tx t t-tok)) (back-token! t (tx t t-frozen-relax))))
                (#t (%start-input t))))
-      (#t (tex-missing t "marks")))))
+      ; A mark is its tokens, and nothing when there is none (tex.web 386).
+      ((int= cmd c-top-bot-mark)
+        ((fn (_ mark) (unless (null? mark) (back-list! t mark))) (vref (tx t t-chr) (tx t t-marks))))
+      (#t (tex-missing t "every expandable command")))))
 
 (provide tex/expand tex-expand scan-toks cs-write! cs-string tokens-string)

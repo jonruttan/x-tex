@@ -1,0 +1,33 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=2026 \month=12 \day=30 \time=0
+\font\rm=cmr10 \rm \tolerance=10000 \baselineskip=12pt \parindent=10pt
+\hsize=200pt \vsize=100pt \topskip=10pt \maxdepth=2pt \parfillskip=0pt plus 1fil
+\splittopskip=8pt \splitmaxdepth=1pt
+\def\line{\hbox to\hsize{a line of the page\hskip 0pt plus 1fil\the\count1}\advance\count1 by 1 }
+\def\ten{\line\line\line\line\line\line\line\line\line\line}
+\def\note#1{\insert100{\hbox{note #1}}}
+\skip100=6pt plus 2pt \count100=1000 \dimen100=40pt
+\output={\shipout\vbox{\hbox{top (\topmark) first (\firstmark) bot (\botmark) held \the\insertpenalties}
+  \unvbox255 \ifvoid100 \else \kern\skip100 \hrule \unvbox100 \fi}}
+% insertions in a vertical list, with marks
+\line \mark{one} \note{a} \line\line \note{b} \mark{two} \ten
+\mark{three} \line \note{c} \note{d} \note{e} \note{f} \note{g} \ten
+% an insertion and a mark in a paragraph, and \vadjust
+A paragraph with a note\note{in a paragraph}\mark{four} in its first line, which is broken
+into lines as any other is,\vadjust{\hbox{adjusted} \kern 3pt} and whose notes follow the lines they
+were on. \par
+% in an \hbox on the vertical list, and one inside a box inside
+\hbox{boxed\note{from a box}\mark{five}\hbox{inner\note{lost}}} \line
+% scaled: each point of a note counts for half
+\count100=500 \line \note{h} \note{i} \note{j} \ten
+% one that is split
+\count100=1000 \dimen100=1000pt
+\line\line\line\line \insert100{\ten} \line \ten
+% held as they are
+\holdinginserts=1 \line \note{k} \ten \penalty-10000 \holdinginserts=0
+% \vsplit
+\setbox1\vbox{\ten \mark{six} \ten \mark{seven} \line}
+\setbox2\vsplit1 to 50pt \line
+\hbox{first (\splitfirstmark) bot (\splitbotmark)} \box2 \line \box1
+\setbox3\hbox{x} \setbox4\vsplit 5 to 10pt \ifvoid4 \hbox{void} \fi
+\end

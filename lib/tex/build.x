@@ -42,11 +42,12 @@
   c-after-assignment c-after-group t-after-token t-after-group i-new-line-char d-par-indent
   group-after! c-discretionary c-set-prev-graf c-set-shape t-par-shape i-widow-penalty
   i-looseness i-left-hyphen-min i-right-hyphen-min d-hsize d-hang-indent g-par-skip k-every-par
-  c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page t-ints t-null-cs t-fonts
-  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par
-  t-done tx tx! cell-make cell-cmd cell-value cell-name cell-code tex-error tex-missing
-  group-begin! group-code group-end! define! define-global! cs-cell active-cell primitive! i-mag
-  i-max-dead-cycles i-hang-after int-par sf-code tex-make)
+  c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page c-top-bot-mark
+  d-split-max-depth g-split-top-skip i-floating-penalty t-ints t-null-cs t-fonts t-font-count
+  t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx!
+  cell-make cell-cmd cell-value cell-name cell-code tex-error tex-missing group-begin! group-code
+  group-end! define! define-global! cs-cell active-cell primitive! i-mag i-max-dead-cycles
+  i-hang-after int-par sf-code tex-make)
 (import tex/mouth get-next back-input! back-token! back-list!)
 (import x/codec/bytes)
 (import tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
@@ -57,11 +58,12 @@
 (import tex/dvi dvi-make dvi-finish!)
 (import tex/box n-hlist n-vlist n-char n-ligature n-glue n-kern n-penalty node-kind char-node ligature-node kern-node
         glue-spec glue-node rule-node rule-running penalty-node null-box
-        box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node)
+        box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node
+        ins-node mark-node adjust-node box-migrate)
 (import tex/par line-break)
 (import tex/hyph hyph-ready? hyph-language hyph-pattern! hyph-exception!)
 (import tex/page page-make page-build! page-output-active! page-dead-cycles page-dead-cycles!
-        page-insert-penalties! page-empty? page-dimen!)
+        page-insert-penalties! page-empty? page-dimen! page-take-held! page-vsplit!)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-len str-byte-ref str-byte-sub char->int obj-same?)
 
 (def %vmode 1)
@@ -75,6 +77,8 @@
 (def %semi-simple-group 14)
 (def %disc-group 10)
 (def %output-group 8)
+(def %adjusted-hbox-group 3)
+(def %insert-group 11)
 
 ; Where a finished box goes, as TeX numbers it (tex.web 1071): below
 ; %box-flag onto the current list, shifted by that much; from %box-flag
@@ -283,14 +287,15 @@
 
 ; The box BOX, or nil for a void one, is finished and goes WHERE it was
 ; bound (tex.web 1075).
-(def %box-end!
-  (fn (_ t where box)
+(def %box-end-with!
+  (fn (_ t where box moved)
     (match
       ((int< where %box-flag)
         (unless (null? box)
           (do (vset! 4 where box)
               (match ((%vertical? t)
                        (do (%append-to-vlist! t box)
+                           ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l))))) moved)
                            (when (int< 0 (%mode t)) (%build-page! t))))
                      (#t (do (%space-factor! t 1000) (%append! t box)))))))
       ((int< where %to-page)
@@ -300,6 +305,7 @@
          (int- where %box-flag)))
       ((null? box) ())
       (#t (do (ship-out t box) (page-dead-cycles! t 0))))))
+(def %box-end! (fn (_ t where box) (%box-end-with! t where box ())))
 
 ; A box begins, or one is taken from a register, to go WHERE (tex.web
 ; 1079-1084).  The command's number says which: 0 \box, 1 \copy, 2 \lastbox, 4 \vtop,
@@ -328,7 +334,12 @@
                      (#t (%box-end! t where ()))))
             (vref 1 f)))
          (%frame t)))
-      ((int= which 3) (tex-missing t "\\vsplit"))
+      ; \vsplit takes the top of a box, as high as is asked (tex.web 1082).
+      ((int= which 3)
+        ((fn (_ n)
+           (unless (scan-keyword t "to") (tex-error t "Missing `to' inserted"))
+           (%box-end! t where (page-vsplit! t n (scan-normal-dimen t))))
+         (scan-eight-bit-int t)))
       (#t
         ((fn (_ horizontal?)
            ; (EXACTLY? . SIZE): the box's width or height, or how much
@@ -337,7 +348,10 @@
              (match ((scan-keyword t "to") (pair #t (scan-normal-dimen t)))
                     ((scan-keyword t "spread") (pair #f (scan-normal-dimen t)))
                     (#t (pair #f 0))))
-           (group-begin! t (match (horizontal? %hbox-group) ((int= which 4) %vtop-group) (#t %vbox-group))
+           ; An \hbox made for a vertical list gives that list its
+           ; insertions, marks and \vadjust material (tex.web 1083).
+           (group-begin! t (match (horizontal? (if (if (int< where %box-flag) (%vertical? t) #f) %adjusted-hbox-group %hbox-group))
+                                  ((int= which 4) %vtop-group) (#t %vbox-group))
                          (list where (first spec) (rest spec)))
            (scan-left-brace t)
            (unless horizontal? (%normal-paragraph! t))
@@ -426,8 +440,9 @@
            ((fn (_ f)
               (vset! 3
                 (line-break t recent (int-par t i-widow-penalty) (vref 3 f) hyph
-                  (fn (_ box penalty)
+                  (fn (_ box moved penalty)
                     (%append-to-vlist! t box)
+                    ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l))))) moved)
                     (unless (int= penalty 0) (%append! t (penalty-node penalty)))))
                 f))
             (%frame t)))
@@ -466,6 +481,19 @@
               (cell-value (tx t t-cur-font))))
            (#t (do (%append! t (disc-node () () ())) (%disc-list! t 0))))))
 
+; \insert and \vadjust begin a vertical list in braces: an insertion's
+; is for a box numbered 0 to 254, and 255 here says \vadjust (tex.web
+; 1099).
+(def %insert!
+  (fn (_ t)
+    (def n
+      (if (int= (tx t t-cmd) c-vadjust) 255
+          ((fn (_ n) (if (int= n 255) (do (tex-error t "You can't \\insert255") 0) n)) (scan-eight-bit-int t))))
+    (group-begin! t %insert-group (list n))
+    (scan-left-brace t)
+    (%normal-paragraph! t)
+    (tx! t t-nest (pair (Vector of (int- 0 %vmode) () %ignore-depth 0) (tx t t-nest)))))
+
 ; A right brace ends the innermost group, and the box it closes (tex.web
 ; 1068, 1086).
 (def %right-brace!
@@ -485,10 +513,34 @@
                    (tex-error t "Output routine didn't use all of \\box255"))
                  ((fn (_ left)
                     (tx! t t-nest (rest (tx t t-nest)))
-                    ((fn (_ bottom) (vset! 1 (List append (vref 1 bottom) left) bottom))
+                    ((fn (_ bottom)
+                       (vset! 1 (List append (vref 1 bottom) (List append left (List reverse (page-take-held! t)))) bottom))
                      ((fn (self l) (if (null? (rest l)) (first l) (self (rest l)))) (tx t t-nest))))
                   (vref 1 (%frame t)))
                  (%build-page! t)))
+           ((int= code %adjusted-hbox-group)
+             ((fn (_ words moved)
+                (tx! t t-nest (rest (tx t t-nest)))
+                (%box-end-with! t (first words) (hpack t (first moved) (first (rest (rest words))) (first (rest words)))
+                                (rest moved)))
+              (%unsave! t) (box-migrate (List reverse (vref 1 (%frame t))))))
+           ; The material of an \insert or a \vadjust ends: it is a node
+           ; of the list around it, an insertion's with \splittopskip,
+           ; \splitmaxdepth and \floatingpenalty as they are inside it
+           ; (tex.web 1100).
+           ((int= code %insert-group)
+             (do (%end-graf! t)
+                 ((fn (_ top deep cost)
+                    ((fn (_ words nodes)
+                       (tx! t t-nest (rest (tx t t-nest)))
+                       (%append! t
+                         (if (int< (first words) 255)
+                             ((fn (_ box) (ins-node (first words) (int+ (box-height box) (box-depth box)) deep top cost nodes))
+                              (vpack t nodes 0 #f 1073741823))
+                             (adjust-node nodes)))
+                       (when (null? (rest (tx t t-nest))) (%build-page! t)))
+                     (%unsave! t) (List reverse (vref 1 (%frame t)))))
+                  (glue-par t g-split-top-skip) (dimen-par t d-split-max-depth) (int-par t i-floating-penalty))))
            ((int= code %hbox-group)
              ((fn (_ words nodes)
                 (tx! t t-nest (rest (tx t t-nest)))
@@ -1072,9 +1124,9 @@
       ((int= cmd c-penalty)
         (do (%append! t (penalty-node (scan-int t)))
             (when (int= (%mode t) %vmode) (%build-page! t))))
-      ((int= cmd c-mark) (tex-missing t "marks"))
-      ((int= cmd c-insert) (tex-missing t "insertions"))
-      ((int= cmd c-vadjust) (if (%vertical? t) (%cant t "vadjust") (tex-missing t "\\vadjust")))
+      ((int= cmd c-mark) (%append! t (mark-node (scan-toks t #f #t ""))))
+      ((int= cmd c-insert) (%insert! t))
+      ((int= cmd c-vadjust) (if (%vertical? t) (%cant t "vadjust") (%insert! t)))
       ((int= cmd c-remove-item) (%delete-last! t))
       ((int= cmd c-case-shift) (%case-shift! t))
       ((int= cmd c-message) (%message! t))
@@ -1264,6 +1316,11 @@
             "pageshrink" "pagedepth"))
     (all! c-set-page-int 0 (list "deadcycles" "insertpenalties"))
     (primitive! t "mark" c-mark 0)
+    (primitive! t "topmark" c-top-bot-mark 0)
+    (primitive! t "firstmark" c-top-bot-mark 1)
+    (primitive! t "botmark" c-top-bot-mark 2)
+    (primitive! t "splitfirstmark" c-top-bot-mark 3)
+    (primitive! t "splitbotmark" c-top-bot-mark 4)
     (primitive! t "insert" c-insert 0)
     (primitive! t "vadjust" c-vadjust 0)
     (all! c-start-par 0 (list "noindent" "indent"))
