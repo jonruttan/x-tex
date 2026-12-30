@@ -21,14 +21,15 @@ A run starts as IniTeX does, with the primitives and no format.
 | Font metrics (TFM), scaled as TeX scales them | `tex/tfm` | characters, ligature and kern programs, parameters |
 | The DVI file, with TeX's choice of `w x y z` moves | `tex/dvi` | preamble, pages, fonts, postamble; no rules yet |
 | Lines into tokens by category code, `^^` notation | `tex/mouth` | one file; no `\input` |
-| Numbers, keywords, file names | `tex/scan` | whole numbers; no dimensions or glue |
-| Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\the` of a number; `\if`, `\ifcat`, `\ifnum`, `\ifodd`, `\ifx`, `\ifcase`, the mode tests |
-| The table of equivalents and grouping | `tex/state` | `\catcode`, `\sfcode`, the integer parameters, `\count`, fonts |
-| Boxes | `tex/box` | `\hbox{...}` at its natural width, `\shipout` |
-| The commands | `tex/build` | characters, spaces, groups, `\def` and its kin, `\let`, `\futurelet`, `\chardef`, `\countdef`, `\advance`, `\multiply`, `\divide`, `\font`, `\char`, `\end` |
+| Numbers, dimensions, glue, keywords, file names | `tex/scan` | every unit, `true` units, `fil` to `filll`; no math units |
+| Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\the` of a number, a dimension or glue; `\if`, `\ifcat`, `\ifnum`, `\ifdim`, `\ifodd`, `\ifx`, `\ifcase`, the mode tests |
+| The table of equivalents and grouping | `tex/state` | `\catcode`, `\sfcode`, the integer, dimension and glue parameters, `\count`, `\dimen`, `\skip`, fonts |
+| TeX's arithmetic | `tex/arith` | scaled multiplication and division, and the glue ratio, a double worked in whole numbers |
+| Boxes | `tex/box` | `\hbox`, `\hbox to` and `\hbox spread` with their glue set, `\shipout` |
+| The commands | `tex/build` | characters, spaces, `\spaceskip`, `\kern`, `\hskip`, `\hfil` and its kin, groups, `\def` and its kin, `\let`, `\futurelet`, `\chardef`, `\countdef`, `\dimendef`, `\skipdef`, `\advance`, `\multiply`, `\divide`, `\font` with `at` and `scaled`, `\char`, `\end` |
 
-Not yet: paragraphs and line breaking, the page builder, dimensions, glue
-setting, rules, vertical boxes, math, alignments, hyphenation, `\input`,
+Not yet: paragraphs and line breaking, the page builder, rules, the rule
+that marks an overfull box, vertical boxes, math, alignments, hyphenation, `\input`,
 token registers, `\uppercase`, `\meaning`, the log file, error recovery,
 and formats, `plain.tex` among them. A run that meets one of these stops
 and says which.

@@ -26,11 +26,13 @@
 (import tex/state
   c-relax c-left-brace c-right-brace c-mac-param c-spacer c-active-char c-min-internal
   c-max-internal c-max-command c-undefined-cs c-end-cs-name c-expand-after c-no-expand c-if-test
-  c-fi-or-else c-cs-name c-convert c-the c-call t-conds t-frozen-relax tok=? tok<? t-null-cs
-  t-cmd t-chr t-cs t-tok t-align t-nest t-par tx tx! cell-cmd cell-name cell-code tex-error
-  tex-missing define! cs-cell i-escape-char int-par)
+  c-fi-or-else c-cs-name c-convert c-the c-call t-conds t-frozen-relax tok=? tok<? spec-width
+  spec-stretch spec-shrink spec-stretch-order spec-shrink-order t-null-cs t-cmd t-chr t-cs t-tok
+  t-align t-nest t-par tx tx! cell-cmd cell-name cell-code tex-error tex-missing define! cs-cell
+  i-escape-char int-par)
 (import tex/mouth get-next back-list! back-token! macro-input! noexpand-input!)
-(import tex/scan get-x-token scan-int scan-internal-int scan-left-brace)
+(import tex/scan get-x-token scan-int scan-internal scan-normal-dimen scan-left-brace)
+(import tex/arith scaled-string)
 (import x/core/doors int+ int- int/ int% int< int= char->int str-byte-ref str-byte-len str-byte-sub obj-same?)
 
 (def %left-brace-limit 512)
@@ -269,14 +271,32 @@
     (def brace (first (rest (rest head))))
     (List reverse (if (null? brace) body (pair brace body)))))
 
-; The tokens \the makes of what follows it: a number's digits (tex.web
-; 465).
+; Glue G as TeX prints it (tex.web 177-178).
+(def %spec-string
+  (fn (_ g)
+    (def part
+      (fn (_ word amount order)
+        (match ((int= amount 0) "")
+               (#t (Str8 append word (scaled-string amount)
+                                (match ((int= order 0) "pt") ((int= order 1) "fil") ((int= order 2) "fill") (#t "filll")))))))
+    (Str8 append (scaled-string (spec-width g)) "pt"
+                 (part " plus " (spec-stretch g) (spec-stretch-order g))
+                 (part " minus " (spec-shrink g) (spec-shrink-order g)))))
+
+; The tokens \the makes of what follows it: the characters of an internal
+; quantity's value (tex.web 465).
 (def the-toks
   (fn (_ t)
     (get-x-token t)
     (when (if (int< (tx t t-cmd) c-min-internal) #t (int< c-max-internal (tx t t-cmd)))
       (tex-missing t "TeX's words for what cannot follow \\the"))
-    ((fn (_ w) (%put-str! w (Str8 str (scan-internal-int t))) (%str-toks w)) (Bytes writer))))
+    ((fn (_ w got)
+       (%put-str! w
+         (match ((int= (first got) 0) (Str8 str (rest got)))
+                ((int= (first got) 1) (Str8 append (scaled-string (rest got)) "pt"))
+                (#t (%spec-string (rest got)))))
+       (%str-toks w))
+     (Bytes writer) (scan-internal t))))
 
 ; \number, \romannumeral and \string: the characters of what follows are
 ; read next (tex.web 470).
@@ -367,15 +387,16 @@
            ((int< cmd c-call) (%same-value? (tx t t-chr) chr))
            (#t (%same-list? (tx t t-chr) chr)))))
 
-; \ifnum: two numbers with <, = or > between them (tex.web 503).
+; \ifnum and \ifdim: two quantities that SCAN reads, with <, = or >
+; between them (tex.web 503).
 (def %ifnum
-  (fn (_ t)
-    (def n (scan-int t))
+  (fn (_ t scan name)
+    (def n (scan t))
     ((fn (self) (get-x-token t) (when (int= (tx t t-cmd) c-spacer) (self))))
     (def tok (tx t t-tok))
     (when (if (tok<? tok (int+ %tk-other 60)) #t (not (tok<? tok (int+ %tk-other 63))))
-      (tex-error t "Missing = inserted for \\ifnum"))
-    (def m (scan-int t))
+      (tex-error t (Str8 append "Missing = inserted for " name)))
+    (def m (scan t))
     (match ((int= tok (int+ %tk-other 60)) (int< n m))
            ((int= tok (int+ %tk-other 61)) (int= n m))
            (#t (int< m n)))))
@@ -391,8 +412,8 @@
            ((fn (_ b) (if (int= kind 0) (int= (rest a) (rest b)) (int= (first a) (first b))))
             (%char-or-active t)))
          (%char-or-active t)))
-      ((int= kind 2) (%ifnum t))
-      ((int= kind 3) (tex-missing t "\\ifdim"))
+      ((int= kind 2) (%ifnum t scan-int "\\ifnum"))
+      ((int= kind 3) (%ifnum t scan-normal-dimen "\\ifdim"))
       ((int= kind 4) (not (int= 0 (int% (scan-int t) 2))))
       ((int= kind 5) (in? 1))
       ((int= kind 6) (in? 102))

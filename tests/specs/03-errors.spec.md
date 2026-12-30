@@ -97,10 +97,48 @@ was met on.
 ### a part of TeX x-tex does not have says so
 
 ```tex
-(write (guard (e (e msg)) (tex-text "\\ifdim" ())))
+(write (guard (e (e msg)) (tex-text "\\ifvoid" ())))
 ```
 ---
-    "! x-tex does not yet have \\ifdim.\nl.1"
+    "! x-tex does not yet have \\ifvoid, \\ifhbox, \\ifvbox and \\ifeof.\nl.1"
+
+## dimensions and glue
+
+### a unit TeX does not know, and fil where only a length may be
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text text ()))))
+(write (list (run "\\dimen0=1xx")
+             (run "\\dimen0=1fil")
+             (run "\\skip0=1pt plus 1fillll")))
+```
+---
+    ("! Illegal unit of measure (pt inserted).\nl.1" "! Illegal unit of measure (pt inserted).\nl.1" "! Illegal unit of measure (replaced by filll).\nl.1")
+
+### a length past TeX's largest, written out and reached by arithmetic
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text text ()))))
+(write (list (run "\\dimen0=16384pt")
+             (run "\\dimen0=600cm")
+             (run "\\dimen0=16000pt \\advance\\dimen0 by 16000pt")
+             (run "\\dimen0=16000pt\n\\multiply\\dimen0 by 2")
+             (run "\\skip0=1pt plus 9000pt \\multiply\\skip0 2")
+             (run "\\dimen0=1pt \\divide\\dimen0 by 0")))
+```
+---
+    ("! Dimension too large.\nl.1" "! Dimension too large.\nl.1" "! Arithmetic overflow.\nl.1" "! Arithmetic overflow.\nl.2" "! Arithmetic overflow.\nl.1" "! Arithmetic overflow.\nl.1")
+
+### a magnification changed after a true unit used it, a font at no size, and \ifdim without a relation
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text text ()))))
+(write (list (run "\\mag=2000 \\dimen0=1truept \\mag=1500 \\dimen0=1truept")
+             (run "\\font\\a=cmr10 at 0pt")
+             (run "\\ifdim 1pt 2pt \\fi")))
+```
+---
+    ("! Incompatible magnification (1500);\n the previous value will be retained (2000).\nl.1" "! Improper `at' size (0.0pt), replaced by 10pt.\nl.1" "! Missing = inserted for \\ifdim.\nl.1")
 
 ## a string set
 

@@ -50,3 +50,15 @@ TeX (tests/fixtures/mk.sh, `tex -ini`), and the input sets \year, \month,
 ```
 ---
     (432 #t)
+
+## dimensions and glue
+
+### every unit, true units under a magnification, \dimen and \skip and their arithmetic, the parameters, \the of them, \ifdim, \kern, \hskip and its relatives, \spaceskip, \font at a size, and boxes set to a width and spread by one, with their glue stretched, shrunk, infinite of each order, overfull, and stretched by sums past what 32 bits hold
+
+```tex
+(def made (tex-dvi "tests/fixtures/dimens.tex" ()))
+(def want (Bytes of-file "tests/fixtures/dimens.dvi"))
+(write (list (Bytes length made) (Bytes same? made want)))
+```
+---
+    (1912 #t)

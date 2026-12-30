@@ -25,20 +25,21 @@
 
 (import tex/vec vref vset!)
 (import x/type/dict)
-(import tex/arith xn-over-d)
+(import tex/arith xn-over-d nx-plus-y x-over-n scaled-string)
 (import tex/state
   c-relax c-left-brace c-right-brace c-spacer c-letter c-other-char c-par-end c-stop c-char-num
   c-make-box c-leader-ship c-ex-space c-char-given c-max-non-prefixed c-assign-int c-def-code
   c-set-font c-def-font c-begin-group c-end-group c-end-cs-name c-register c-advance c-multiply
   c-divide c-prefix c-let c-shorthand-def c-def c-expand-after c-no-expand c-if-test c-fi-or-else
-  c-cs-name c-convert c-the c-call t-counts t-expand t-frozen-relax tick! tok=? i-global-defs
-  t-cats t-sfs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font
-  t-font-glue t-par t-done tx tx! cell-cmd cell-value cell-name tex-error tex-missing
-  group-begin! group-code group-end! define! define-global! cs-cell primitive! i-mag int-par
-  sf-code tex-make)
+  c-cs-name c-convert c-the c-call t-expand t-frozen-relax tick! tok=? i-global-defs c-hskip
+  c-kern c-assign-dimen c-assign-glue g-space-skip g-xspace-skip glue-par registers spec-make
+  spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order t-cats t-sfs t-fonts
+  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par
+  t-done tx tx! cell-cmd cell-value cell-name tex-error tex-missing group-begin! group-code
+  group-end! define! define-global! cs-cell primitive! i-mag int-par sf-code tex-make)
 (import tex/mouth get-next back-input! back-token!)
 (import tex/scan get-x-token get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
-        scan-int scan-char-num scan-eight-bit-int scan-file-name)
+        scan-int scan-char-num scan-eight-bit-int scan-file-name scan-normal-dimen scan-glue)
 (import tex/expand tex-expand scan-toks cs-string)
 (import tex/tfm tfm-load tfm-name tfm-design-size tfm-size tfm-param tfm-char? tfm-lig-kern)
 (import tex/dvi dvi-make dvi-finish!)
@@ -126,6 +127,13 @@
 ; The glue between words in the current font (tex.web 1041-1044): the
 ; font's space, made wider after a full stop and the like by the space
 ; factor.
+(def %zero-glue?
+  (fn (_ g) (if (int= 0 (spec-width g)) (if (int= 0 (spec-stretch g)) (int= 0 (spec-shrink g)) #f) #f)))
+
+; The space between words: \spaceskip when it is not zero, else the
+; current font's.  A space factor other than 1000 stretches it more and
+; shrinks it less, and from 2000 up \xspaceskip takes its place when that
+; is not zero (tex.web 1041-1044).
 (def %space!
   (fn (_ t)
     (def f (cell-value (tx t t-cur-font)))
@@ -133,16 +141,22 @@
     (def param (fn (_ n) (if (null? font) 0 (tfm-param font n))))
     (def glues (tx t t-font-glue))
     (def normal
-      ((fn (_ got) (match ((null? got) ((fn (_ s) (glues set! f s) s) (glue-spec (param 2) (param 3) (param 4))))
-                          (#t got)))
-       (glues get f)))
+      (fn (_)
+        (match ((not (%zero-glue? (glue-par t g-space-skip))) (glue-par t g-space-skip))
+               (#t ((fn (_ got) (match ((null? got) ((fn (_ s) (glues set! f s) s) (glue-spec (param 2) (param 3) (param 4))))
+                                       (#t got)))
+                    (glues get f))))))
     (def sf (%space-factor t))
     (%append! t
       (glue-node
-        (match ((int= sf 1000) normal)
-               (#t (glue-spec (int+ (vref 0 normal) (if (int< sf 2000) 0 (param 7)))
-                              (first (xn-over-d (vref 1 normal) sf 1000))
-                              (first (xn-over-d (vref 2 normal) 1000 sf)))))))))
+        (match ((int= sf 1000) (normal))
+               ((if (int< sf 2000) #f (not (%zero-glue? (glue-par t g-xspace-skip)))) (glue-par t g-xspace-skip))
+               (#t ((fn (_ g)
+                      (spec-make (int+ (spec-width g) (if (int< sf 2000) 0 (param 7)))
+                                 (first (xn-over-d (spec-stretch g) sf 1000))
+                                 (first (xn-over-d (spec-shrink g) 1000 sf))
+                                 (spec-stretch-order g) (spec-shrink-order g)))
+                    (normal))))))))
 
 ; --- boxes -------------------------------------------------------------------
 
@@ -151,9 +165,13 @@
 (def %begin-box!
   (fn (_ t where)
     (unless (int= (tx t t-chr) (int+ 4 %hmode)) (tex-missing t "every kind of box"))
-    (when (scan-keyword t "to") (tex-missing t "\\hbox to a width"))
-    (when (scan-keyword t "spread") (tex-missing t "\\hbox spread by a width"))
-    (group-begin! t %hbox-group (list where))
+    ; (EXACTLY? . WIDTH): the box's width, or how much wider than its
+    ; contents it is to be (tex.web 645).
+    (def spec
+      (match ((scan-keyword t "to") (pair #t (scan-normal-dimen t)))
+             ((scan-keyword t "spread") (pair #f (scan-normal-dimen t)))
+             (#t (pair #f 0))))
+    (group-begin! t %hbox-group (list where (first spec) (rest spec)))
     (scan-left-brace t)
     (tx! t t-nest (pair (Vector of (int- 0 %hmode) () 1000) (tx t t-nest)))))
 
@@ -174,7 +192,7 @@
            ((int= code %hbox-group)
              ((fn (_ words nodes)
                 (tx! t t-nest (rest (tx t t-nest)))
-                (%box-end! t (first words) (hpack t nodes)))
+                (%box-end! t (first words) (hpack t nodes (first (rest (rest words))) (first (rest words)))))
               (group-end! t) (List reverse (vref 1 (%frame t)))))
            ((int= code %semi-simple-group) (tex-error t "Extra }, or forgotten \\endgroup"))
            (#t (tex-missing t "every kind of group")))))
@@ -207,7 +225,12 @@
           (char->int (str-byte-ref name i)))))
      0)
     (def size
-      (match ((scan-keyword t "at") (tex-missing t "\\font at a size"))
+      (match ((scan-keyword t "at")
+               ((fn (_ s)
+                  (when (if (int< s 1) #t (int< 134217727 s))
+                    (tex-error t (Str8 append "Improper `at' size (" (scaled-string s) "pt), replaced by 10pt")))
+                  s)
+                (scan-normal-dimen t)))
              ((scan-keyword t "scaled")
                ((fn (_ n)
                   (when (if (int< n 1) #t (int< 32768 n)) (tex-error t "Illegal magnification has been changed to 1000"))
@@ -235,35 +258,80 @@
       u)))
 
 ; N times X, and X over N, as TeX works them (tex.web 105, 106).
-(def %multiply
-  (fn (_ t n x)
-    (def a (if (int< n 0) (int- 0 n) n))
-    (def b (if (int< n 0) (int- 0 x) x))
-    (match ((int= a 0) 0)
-           ((if (int< (int/ 2147483647 a) b) #t (int< (int/ 2147483647 a) (int- 0 b))) (tex-error t "Arithmetic overflow"))
-           (#t (int* a b)))))
-(def %divide
-  (fn (_ t x n)
-    (def a (if (int< n 0) (int- 0 x) x))
-    (def b (if (int< n 0) (int- 0 n) n))
-    (match ((int= b 0) (tex-error t "Arithmetic overflow"))
-           ((int< a 0) (int- 0 (int/ (int- 0 a) b)))
-           (#t (int/ a b)))))
-
 ; \advance, \multiply or \divide, OP, of a whole number (tex.web 1236).
+(def %overflow (fn (_ t got) (if (null? got) (tex-error t "Arithmetic overflow") got)))
+
+; The cell \advance, \multiply or \divide is to change, and its kind:
+; (KIND . CELL), the kind 0 a whole number, 1 a dimension, 2 glue.
+(def %variable
+  (fn (_ t)
+    (get-x-token t)
+    (def cmd (tx t t-cmd))
+    (match ((int= cmd c-assign-int) (pair 0 (tx t t-chr)))
+           ((int= cmd c-assign-dimen) (pair 1 (tx t t-chr)))
+           ((int= cmd c-assign-glue) (pair 2 (tx t t-chr)))
+           ((int= cmd c-register)
+             ((fn (_ kind) (pair kind (vref (scan-eight-bit-int t) (registers t kind)))) (tx t t-chr)))
+           (#t (tex-missing t "arithmetic on what is not a number, a dimension or glue")))))
+
+; Glue G and glue OLD added: the widths add, and of the stretch and of
+; the shrink the higher order of infinity wins (tex.web 1239).
+(def %glue-sum
+  (fn (_ g old)
+    (def part
+      (fn (_ amount order old-amount old-order)
+        ((fn (_ order)
+           (match ((int= order old-order) (pair (int+ amount old-amount) order))
+                  ((if (int< order old-order) (not (int= old-amount 0)) #f) (pair old-amount old-order))
+                  (#t (pair amount order))))
+         (if (int= amount 0) 0 order))))
+    ((fn (_ stretch shrink)
+       (spec-make (int+ (spec-width g) (spec-width old)) (first stretch) (first shrink) (rest stretch) (rest shrink)))
+     (part (spec-stretch g) (spec-stretch-order g) (spec-stretch old) (spec-stretch-order old))
+     (part (spec-shrink g) (spec-shrink-order g) (spec-shrink old) (spec-shrink-order old)))))
+
+; \advance, \multiply and \divide (tex.web 1236-1240).  A product or a
+; quotient past what its kind can hold is TeX's arithmetic overflow, and
+; so is a dimension's sum; a whole number's sum is not checked.
 (def %arithmetic!
   (fn (_ t op def!)
-    (get-x-token t)
-    (def cell
-      (match ((int= (tx t t-cmd) c-assign-int) (tx t t-chr))
-             ((int= (tx t t-cmd) c-register) (vref (scan-eight-bit-int t) (tx t t-counts)))
-             (#t (tex-missing t "arithmetic on what is not a whole number"))))
+    (def variable (%variable t))
+    (def kind (first variable))
+    (def cell (rest variable))
+    (def old (cell-value cell))
     (scan-keyword t "by")
-    (def n (scan-int t))
     (def! cell (cell-cmd cell)
-      (match ((int= op c-advance) (int+ (cell-value cell) n))
-             ((int= op c-multiply) (%multiply t (cell-value cell) n))
-             (#t (%divide t (cell-value cell) n))))))
+      (match
+        ((int= op c-advance)
+          (match ((int= kind 0) (int+ old (scan-int t)))
+                 ((int= kind 1)
+                   ((fn (_ sum)
+                      (when (if (int< 1073741823 sum) #t (int< sum -1073741823)) (tex-error t "Arithmetic overflow"))
+                      sum)
+                    (int+ old (scan-normal-dimen t))))
+                 (#t (%glue-sum (scan-glue t) old))))
+        (#t
+          ((fn (_ n)
+             (def one
+               (fn (_ x most)
+                 (%overflow t (if (int= op c-multiply) (nx-plus-y x n 0 most) (x-over-n x n)))))
+             (match ((int= kind 0) (one old 2147483647))
+                    ((int= kind 1) (one old 1073741823))
+                    (#t (spec-make (one (spec-width old) 1073741823) (one (spec-stretch old) 1073741823)
+                                   (one (spec-shrink old) 1073741823)
+                                   (spec-stretch-order old) (spec-shrink-order old)))))
+           (scan-int t)))))))
+
+; The glue \hfil, \hfill, \hss and \hfilneg add, by the command's number,
+; and with 4 the glue that follows \hskip (tex.web 1058-1060).
+(def %fil-glue (spec-make 0 65536 0 1 0))
+(def %fill-glue (spec-make 0 65536 0 2 0))
+(def %ss-glue (spec-make 0 65536 65536 1 1))
+(def %fil-neg-glue (spec-make 0 -65536 0 1 0))
+(def %hskip-glue
+  (fn (_ t which)
+    (match ((int= which 0) %fil-glue) ((int= which 1) %fill-glue) ((int= which 2) %ss-glue)
+           ((int= which 3) %fil-neg-glue) (#t (scan-glue t)))))
 
 ; \catcode, \sfcode: a character's code is set (tex.web 1232).
 (def %code!
@@ -312,8 +380,10 @@
     (def! cell c-relax 256)
     (scan-optional-equals t)
     (match ((int= kind 0) (def! cell c-char-given (scan-char-num t)))
-           ((int= kind 2) (def! cell c-assign-int (vref (scan-eight-bit-int t) (tx t t-counts))))
-           (#t (tex-missing t "\\mathchardef, \\dimendef, \\skipdef, \\muskipdef and \\toksdef")))))
+           ((int= kind 2) (def! cell c-assign-int (vref (scan-eight-bit-int t) (registers t 0))))
+           ((int= kind 3) (def! cell c-assign-dimen (vref (scan-eight-bit-int t) (registers t 1))))
+           ((int= kind 4) (def! cell c-assign-glue (vref (scan-eight-bit-int t) (registers t 2))))
+           (#t (tex-missing t "\\mathchardef, \\muskipdef and \\toksdef")))))
 
 ; The assignment the token last read begins, after \global, \long and
 ; \outer, which are 4, 1 and 2 (tex.web 1211).
@@ -340,9 +410,18 @@
     (match
       ((int= cmd c-assign-int)
         ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-int t))) (tx t t-chr)))
+      ((int= cmd c-assign-dimen)
+        ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-normal-dimen t))) (tx t t-chr)))
+      ((int= cmd c-assign-glue)
+        ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-glue t))) (tx t t-chr)))
       ((int= cmd c-register)
-        ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-int t)))
-         (vref (scan-eight-bit-int t) (tx t t-counts))))
+        ((fn (_ kind)
+           ((fn (_ cell)
+              (scan-optional-equals t)
+              (def! cell 0
+                (match ((int= kind 0) (scan-int t)) ((int= kind 1) (scan-normal-dimen t)) (#t (scan-glue t)))))
+            (vref (scan-eight-bit-int t) (registers t kind))))
+         (tx t t-chr)))
       ((if (int< cmd c-advance) #f (not (int< c-divide cmd))) (%arithmetic! t cmd def!))
       ((int= cmd c-def-code) (%code! t def!))
       ((int= cmd c-set-font) (def! (tx t t-cur-font) 0 (tx t t-chr)))
@@ -377,6 +456,11 @@
                ((int= (group-code t) %semi-simple-group) (group-end! t))
                (#t (tex-error t "Extra \\endgroup"))))
       ((int= cmd c-end-cs-name) (tex-error t "Extra \\endcsname"))
+      ((int= cmd c-kern)
+        (if (%horizontal? t) (%append! t (kern-node (scan-normal-dimen t))) (tex-missing t "a kern in a vertical list")))
+      ((int= cmd c-hskip)
+        (if (%horizontal? t) ((fn (_ g) (%append! t (glue-node g))) (%hskip-glue t (tx t t-chr)))
+            (tex-missing t "paragraphs")))
       ; \par ends no paragraph inside an \hbox, and between paragraphs
       ; there is none to end.
       ((if (int= cmd c-par-end) (not (null? (tx t t-cs))) #f) ())
@@ -412,6 +496,14 @@
     (primitive! t "hbox" c-make-box (int+ 4 %hmode))
     (primitive! t "sfcode" c-def-code (lit sf))
     (primitive! t "count" c-register 0)
+    (primitive! t "dimen" c-register 1)
+    (primitive! t "skip" c-register 2)
+    (primitive! t "kern" c-kern 1)
+    (primitive! t "hfil" c-hskip 0)
+    (primitive! t "hfill" c-hskip 1)
+    (primitive! t "hss" c-hskip 2)
+    (primitive! t "hfilneg" c-hskip 3)
+    (primitive! t "hskip" c-hskip 4)
     (primitive! t "advance" c-advance 0)
     (primitive! t "multiply" c-multiply 0)
     (primitive! t "divide" c-divide 0)
