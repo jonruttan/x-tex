@@ -27,9 +27,9 @@
 (import x/sys/file)
 (import tex/state
   c-relax c-left-brace c-right-brace c-car-ret c-sup-mark c-ignore c-spacer c-letter
-  c-active-char c-comment c-invalid-char c-max-command c-out-param cs-token? t-null-cs t-input
-  t-cmd t-chr t-cs t-tok t-align t-par tx tx! cell-cmd cell-value tex-error cs-cell active-cell
-  i-end-line-char int-par cat-code)
+  c-active-char c-comment c-invalid-char c-max-command c-out-param cs-token? t-force-eof
+  t-null-cs t-input t-cmd t-chr t-cs t-tok t-align t-par tx tx! cell-cmd cell-value tex-error
+  cs-cell active-cell i-end-line-char int-par cat-code)
 (import x/core/doors int+ int- int* int/ int% int< int= char->int str-byte-ref str-byte-sub str-byte-len str-make str->ptr ptr-set!)
 
 ; --- lines -------------------------------------------------------------------
@@ -99,17 +99,50 @@
 
 ; --- the input stack ---------------------------------------------------------
 (def %kind 0)
-(def %source 1) (def %line 2) (def %loc 3) (def %limit 4) (def %state 5) (def %number 6)
+(def %source 1) (def %line 2) (def %loc 3) (def %limit 4) (def %state 5) (def %number 6) (def %close 7)
 (def %tokens 1) (def %args 2)
 
 ; The reader's states: in the middle of a line, skipping blanks, and at
 ; the start of a line.
 (def %mid-line 1) (def %skip-blanks 2) (def %new-line 3)
 
-; The lines SOURCE gives are read next.
+; The line GOT, (BUFFER . LENGTH), is the one the file of LV reads, with
+; \endlinechar after it when that is a character (tex.web 360).
+(def %set-line!
+  (fn (_ t lv got)
+    ((fn (_ end)
+       (vset! %line (first got) lv)
+       (vset! %state %new-line lv)
+       (vset! %loc 0 lv)
+       (match ((if (int< end 0) #t (int< 255 end)) (vset! %limit (int- (rest got) 1) lv))
+              (#t (do (%byte! (first got) (rest got) end) (vset! %limit (rest got) lv)))))
+     (int-par t i-end-line-char))))
+
+; The lines SOURCE gives are read next, and CLOSE is called when they
+; have been.  The first is read now, and a file with none has one empty
+; line (tex.web 538).
 (def input-file!
-  (fn (_ t source)
-    (tx! t t-input (pair (Vector of 0 source () 1 0 %new-line 0) (tx t t-input)))))
+  (fn (_ t source close)
+    ((fn (_ lv)
+       (tx! t t-input (pair lv (tx t t-input)))
+       ((fn (_ got) (%set-line! t lv (if (null? got) (pair (str-make 1) 0) got))) (source)))
+     (Vector of 0 source () 1 0 %new-line 1 close))))
+
+; The file being read ends: its level is dropped and it is closed.
+(def %end-file!
+  (fn (_ t lv)
+    (tx! t t-input (rest (tx t t-input)))
+    ((vref %close lv))))
+
+; Every file still being read is closed, as when a run stops.
+(def input-close!
+  (fn (_ t)
+    ((fn (self l)
+       (unless (null? l)
+         (do (when (int= (vref %kind (first l)) 0) ((vref %close (first l))))
+             (self (rest l)))))
+     (tx t t-input))
+    (tx! t t-input ())))
 
 ; A token list that has been read to its end is dropped before another
 ; goes on the stack, so a macro whose last act is to call itself does not
@@ -239,24 +272,20 @@
              (#t (one))))
          (%byte b loc))))))
 
-; The next line of the file of LV is the one read, or the file's level is
-; dropped when it has no more (tex.web 360).
+; The next line of the file of LV is the one read, or the file is ended
+; when it has no more, or when \endinput has said so: by any file, for
+; what it says holds for whichever file next wants a line (tex.web 360,
+; 362).
 (def %next-line!
   (fn (_ t lv)
-    (def got ((vref %source lv)))
+    (def got (if (tx t t-force-eof) () ((vref %source lv))))
     (match
       ((null? got)
-        (do (tx! t t-input (rest (tx t t-input)))
+        (do (tx! t t-force-eof #f)
+            (%end-file! t lv)
             (when (null? (tx t t-input)) (tex-error t "*** (job aborted, no legal \\end found)"))))
-      (#t
-        ((fn (_ end)
-           (vset! %line (first got) lv)
-           (vset! %number (int+ 1 (vref %number lv)) lv)
-           (vset! %state %new-line lv)
-           (vset! %loc 0 lv)
-           (match ((if (int< end 0) #t (int< 255 end)) (vset! %limit (int- (rest got) 1) lv))
-                  (#t (do (%byte! (first got) (rest got) end) (vset! %limit (rest got) lv)))))
-         (int-par t i-end-line-char))))))
+      (#t (do (vset! %number (int+ 1 (vref %number lv)) lv)
+              (%set-line! t lv got))))))
 
 ; The next token, unexpanded: the run's command, character, cell and
 ; token are set to it (tex.web 341-357).
@@ -339,4 +368,4 @@
 (def back-input! (fn (_ t) (back-token! t (tx t t-tok))))
 
 (provide tex/mouth line-source string-source input-file! back-list! macro-input! noexpand-input! back-token!
-         back-input! line-number get-next)
+         back-input! line-number get-next input-close!)

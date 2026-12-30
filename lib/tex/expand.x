@@ -27,11 +27,11 @@
   c-relax c-left-brace c-right-brace c-mac-param c-spacer c-active-char c-min-internal
   c-max-internal c-max-command c-undefined-cs c-end-cs-name c-expand-after c-no-expand c-if-test
   c-fi-or-else c-cs-name c-convert c-the c-call t-conds t-frozen-relax tok=? tok<? spec-width
-  spec-stretch spec-shrink spec-stretch-order spec-shrink-order t-null-cs t-cmd t-chr t-cs t-tok
-  t-align t-nest t-par tx tx! cell-cmd cell-name cell-code tex-error tex-missing define! cs-cell
-  i-escape-char int-par)
-(import tex/mouth get-next back-list! back-token! macro-input! noexpand-input!)
-(import tex/scan get-x-token scan-int scan-internal scan-normal-dimen scan-left-brace)
+  spec-stretch spec-shrink spec-stretch-order spec-shrink-order c-input t-open-input t-force-eof
+  t-naming t-null-cs t-cmd t-chr t-cs t-tok t-align t-nest t-par tx tx! cell-cmd cell-name
+  cell-code tex-error tex-missing define! cs-cell i-escape-char int-par)
+(import tex/mouth get-next back-list! back-token! macro-input! noexpand-input! input-file!)
+(import tex/scan get-x-token scan-int scan-internal scan-normal-dimen scan-left-brace scan-file-name)
 (import tex/arith scaled-string)
 (import x/core/doors int+ int- int/ int% int< int= char->int str-byte-ref str-byte-len str-byte-sub obj-same?)
 
@@ -284,19 +284,24 @@
                  (part " minus " (spec-shrink g) (spec-shrink-order g)))))
 
 ; The tokens \the makes of what follows it: the characters of an internal
-; quantity's value (tex.web 465).
+; quantity's value, or a token list itself (tex.web 465).
 (def the-toks
   (fn (_ t)
     (get-x-token t)
     (when (if (int< (tx t t-cmd) c-min-internal) #t (int< c-max-internal (tx t t-cmd)))
       (tex-missing t "TeX's words for what cannot follow \\the"))
-    ((fn (_ w got)
-       (%put-str! w
-         (match ((int= (first got) 0) (Str8 str (rest got)))
-                ((int= (first got) 1) (Str8 append (scaled-string (rest got)) "pt"))
-                (#t (%spec-string (rest got)))))
-       (%str-toks w))
-     (Bytes writer) (scan-internal t))))
+    ((fn (_ got)
+       (match
+         ((int= (first got) 3) (rest got))
+         (#t
+           ((fn (_ w)
+              (%put-str! w
+                (match ((int= (first got) 0) (Str8 str (rest got)))
+                       ((int= (first got) 1) (Str8 append (scaled-string (rest got)) "pt"))
+                       (#t (%spec-string (rest got)))))
+              (%str-toks w))
+            (Bytes writer)))))
+     (scan-internal t))))
 
 ; \number, \romannumeral and \string: the characters of what follows are
 ; read next (tex.web 470).
@@ -386,6 +391,30 @@
     (match ((not (int= (tx t t-cmd) cmd)) #f)
            ((int< cmd c-call) (%same-value? (tx t t-chr) chr))
            (#t (%same-list? (tx t t-chr) chr)))))
+
+; --- \input ------------------------------------------------------------------
+
+; Whether NAME has an ending: a full stop after its last solidus.
+(def %ending?
+  (fn (_ name)
+    ((fn (self i found?)
+       (match ((not (int< i (str-byte-len name))) found?)
+              (#t ((fn (_ c) (self (int+ i 1) (match ((int= c 47) #f) ((int= c 46) #t) (#t found?))))
+                   (char->int (str-byte-ref name i))))))
+     0 #f)))
+
+; \input: the file whose name follows is read next.  A name with no
+; ending is given .tex (tex.web 537), and when there is no such file the
+; name as it stands is tried, as web2c does.
+(def %start-input
+  (fn (_ t)
+    (def name (scan-file-name t))
+    (def full (if (%ending? name) name (Str8 append name ".tex")))
+    ((fn (_ opened)
+       (when (null? opened) (tex-error t (Str8 append "I can't find file `" full "'")))
+       (input-file! t (first opened) (rest opened)))
+     ((fn (_ first-try) (if (if (null? first-try) (not (%ending? name)) #f) ((tx t t-open-input) name) first-try))
+      ((tx t t-open-input) full)))))
 
 ; \ifnum and \ifdim: two quantities that SCAN reads, with <, = or >
 ; between them (tex.web 503).
@@ -489,6 +518,13 @@
       ((int= cmd c-if-test) (%conditional t))
       ((int= cmd c-fi-or-else) (%fi-or-else t))
       ((int= cmd c-undefined-cs) (tex-error t "Undefined control sequence"))
-      (#t (tex-missing t "\\input, \\endinput and marks")))))
+      ((int= cmd c-input)
+        (match ((int= (tx t t-chr) 1) (tx! t t-force-eof #t))
+               ; Inside a file's name \input ends the name and waits its
+               ; turn (tex.web 379).
+               ((tx t t-naming)
+                 (do (back-token! t (tx t t-tok)) (back-token! t (tx t t-frozen-relax))))
+               (#t (%start-input t))))
+      (#t (tex-missing t "marks")))))
 
 (provide tex/expand tex-expand scan-toks cs-write! cs-string)

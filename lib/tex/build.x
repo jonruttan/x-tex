@@ -33,11 +33,12 @@
   c-divide c-prefix c-let c-shorthand-def c-def c-expand-after c-no-expand c-if-test c-fi-or-else
   c-cs-name c-convert c-the c-call t-expand t-frozen-relax tick! tok=? i-global-defs c-hskip
   c-kern c-assign-dimen c-assign-glue g-space-skip g-xspace-skip glue-par registers spec-make
-  spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order t-cats t-sfs t-fonts
-  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par
-  t-done tx tx! cell-cmd cell-value cell-name tex-error tex-missing group-begin! group-code
-  group-end! define! define-global! cs-cell primitive! i-mag int-par sf-code tex-make)
-(import tex/mouth get-next back-input! back-token!)
+  spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order c-input
+  c-toks-register c-assign-toks k-output k-every-hbox toks-cell t-cats t-sfs t-fonts t-font-count
+  t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx!
+  cell-cmd cell-value cell-name tex-error tex-missing group-begin! group-code group-end! define!
+  define-global! cs-cell primitive! i-mag int-par sf-code tex-make)
+(import tex/mouth get-next back-input! back-token! back-list!)
 (import tex/scan get-x-token get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
         scan-int scan-char-num scan-eight-bit-int scan-file-name scan-normal-dimen scan-glue)
 (import tex/expand tex-expand scan-toks cs-string)
@@ -173,7 +174,9 @@
              (#t (pair #f 0))))
     (group-begin! t %hbox-group (list where (first spec) (rest spec)))
     (scan-left-brace t)
-    (tx! t t-nest (pair (Vector of (int- 0 %hmode) () 1000) (tx t t-nest)))))
+    (tx! t t-nest (pair (Vector of (int- 0 %hmode) () 1000) (tx t t-nest)))
+    ; \everyhbox is read first in the box (tex.web 1083).
+    ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-hbox)))))
 
 ; The box BOX is finished and goes WHERE it was bound (tex.web 1075).
 (def %box-end!
@@ -383,7 +386,31 @@
            ((int= kind 2) (def! cell c-assign-int (vref (scan-eight-bit-int t) (registers t 0))))
            ((int= kind 3) (def! cell c-assign-dimen (vref (scan-eight-bit-int t) (registers t 1))))
            ((int= kind 4) (def! cell c-assign-glue (vref (scan-eight-bit-int t) (registers t 2))))
-           (#t (tex-missing t "\\mathchardef, \\muskipdef and \\toksdef")))))
+           ((int= kind 6) (def! cell c-assign-toks (vref (scan-eight-bit-int t) (registers t 3))))
+           (#t (tex-missing t "\\mathchardef and \\muskipdef")))))
+
+; A token list is given to CELL: another register's or parameter's, or
+; the tokens in braces that follow.  \output keeps its list in braces of
+; its own (tex.web 1226).
+(def %toks!
+  (fn (_ t cell def!)
+    (scan-optional-equals t)
+    (get-non-blank-non-relax t)
+    (def cmd (tx t t-cmd))
+    (def from
+      (match ((int= cmd c-toks-register) (vref (scan-eight-bit-int t) (registers t 3)))
+             ((int= cmd c-assign-toks) (tx t t-chr))
+             (#t ())))
+    (match
+      ((not (null? from)) (def! cell 0 (cell-value from)))
+      (#t
+        (do (back-input! t)
+            ((fn (_ body)
+               (def! cell 0
+                 (match ((null? body) ())
+                        ((obj-same? cell (toks-cell t k-output)) (pair 379 (List append body (list 637))))
+                        (#t body))))
+             (scan-toks t #f #f "")))))))
 
 ; The assignment the token last read begins, after \global, \long and
 ; \outer, which are 4, 1 and 2 (tex.web 1211).
@@ -410,6 +437,8 @@
     (match
       ((int= cmd c-assign-int)
         ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-int t))) (tx t t-chr)))
+      ((int= cmd c-assign-toks) (%toks! t (tx t t-chr) def!))
+      ((int= cmd c-toks-register) ((fn (_ cell) (%toks! t cell def!)) (vref (scan-eight-bit-int t) (registers t 3))))
       ((int= cmd c-assign-dimen)
         ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-normal-dimen t))) (tx t t-chr)))
       ((int= cmd c-assign-glue)
@@ -478,11 +507,11 @@
 
 ; --- a run -------------------------------------------------------------------
 
-; A run of IniTeX, its primitives defined: FIND-FONT and DATE as tex-make
-; takes them, and SINK the function the DVI file's bytes are given to.
+; A run of IniTeX, its primitives defined: FIND-FONT, DATE and OPEN-INPUT as
+; tex-make takes them, and SINK the function the DVI file's bytes are given to.
 (def tex-new
-  (fn (_ find-font date sink)
-    (def t (tex-make find-font date))
+  (fn (_ find-font date sink open-input)
+    (def t (tex-make find-font date open-input))
     (primitive! t "relax" c-relax 256)
     (primitive! t "par" c-par-end 256)
     (tx! t t-par (cs-cell t "par"))
@@ -498,6 +527,9 @@
     (primitive! t "count" c-register 0)
     (primitive! t "dimen" c-register 1)
     (primitive! t "skip" c-register 2)
+    (primitive! t "toks" c-toks-register 0)
+    (primitive! t "input" c-input 0)
+    (primitive! t "endinput" c-input 1)
     (primitive! t "kern" c-kern 1)
     (primitive! t "hfil" c-hskip 0)
     (primitive! t "hfill" c-hskip 1)

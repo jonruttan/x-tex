@@ -1,0 +1,22 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=1990 \month=3 \day=14 \time=159
+\font\rm=cmr10 \rm
+\input input/defs
+\shipout\hbox{\greeting\inner}
+\shipout\hbox{A\input input/words B}
+\shipout\hbox{\input input/stop Z}
+\shipout\hbox{\input input/empty.txt X}
+\shipout\hbox{\input input/both ;\input input/both.txt ;\input input/bare ;}
+\shipout\hbox{\input input/quirk Y}
+\shipout\hbox{\input input/words\input input/words \input input/words }
+\toks0={ab c} \toksdef\t=1 \t=\toks0 \toks2=\expandafter{\the\toks0 d}
+\shipout\hbox{\the\toks0;\the\t;\the\toks2;\edef\x{\the\toks2 \greeting}\x}
+\def\y{\greeting} \toks6{\y} \edef\x{\the\toks6} \def\y{no}
+\shipout\hbox{\x;\ifx\x\empty E\fi \toks7{} \edef\x{\the\toks7}\ifx\x\empty E\fi}
+\everyhbox{E} \shipout\hbox{a\hbox{b}}
+\everyhbox{} \toks3=\everyhbox \shipout\hbox{[\the\toks3]\the\everyhbox}
+\toks4{x} {\toks4{y}\global\toks5\toks4 \toks8=\toks4 } \shipout\hbox{\the\toks4\the\toks5[\the\toks8]}
+\output{o} \toks9\output \errhelp{h} \shipout\hbox{\the\toks9;\the\errhelp;\the\everypar;}
+\toks 10 = \relax \relax {r} \shipout\hbox{\the\toks10}
+\endlinechar=-1 \shipout\hbox{\input input/words \input input/two }
+\end

@@ -21,9 +21,9 @@
 (import x/sys/date)
 (import x/sys/bundle)
 (import x/codec/bytes)
-(import tex/mouth line-source string-source input-file! line-number)
+(import tex/mouth line-source string-source input-file! line-number input-close!)
 (import tex/build tex-new tex-run!)
-(import x/core/doors int=)
+(import x/core/doors int= int< char->int str-byte-ref str-byte-len)
 
 (def tex-version "0.1.0")
 
@@ -70,16 +70,38 @@
 ; The folders a font is looked for in, for the input at PATH.
 (def %font-folders (fn (_ path) (%with-fonts (list (%folder path)))))
 
-; The run T obeys its input to \end: #t when a page was shipped.  An error
-; is raised with the line it was met on, and DATA.
+; The function that opens a file to \input by its path: the file there
+; in the first of FOLDERS that has it, as (SOURCE . CLOSE), or nil.  A
+; path from the root is looked for only where it says.
+(def tex-input-opener
+  (fn (_ folders)
+    (fn (_ path)
+      ((fn (self l)
+         (match
+           ((null? l) ())
+           ((%file? (Str8 append (first l) path))
+             ((fn (_ fd) (if (< fd 0) (self (rest l)) (pair (line-source fd) (fn (_) (File close fd)))))
+              (File open (Str8 append (first l) path) (lit rdonly))))
+           (#t (self (rest l)))))
+       (if (if (int< 0 (str-byte-len path)) (int= 47 (char->int (str-byte-ref path 0))) #f) (list "") folders)))))
+
+; The folders a file to \input is looked for in, for the input at PATH:
+; beside it, then here.
+(def %input-folders
+  (fn (_ path) ((fn (_ folder) (if (str=? folder "") (list "") (list folder ""))) (%folder path))))
+
+; The run T obeys its input to \end: #t when a page was shipped.  The
+; files it was reading are closed, and an error is raised with the line
+; it was met on, and DATA.
 (def %obey
   (fn (_ t data)
     (def ended (guard (e (pair (lit failed) e)) (pair (lit ran) (tex-run! t))))
+    (def line (line-number t))
+    (input-close! t)
     (match ((eq? (first ended) (lit ran)) (rest ended))
            ((Err err? (rest ended))
              (Err raise (lit tex)
-               (Str8 append "! " ((rest ended) msg) "."
-                            (if (int= (line-number t) 0) "" (Str8 append "\nl." (Str8 str (line-number t)))))
+               (Str8 append "! " ((rest ended) msg) "." (if (int= line 0) "" (Str8 append "\nl." (Str8 str line))))
                data))
            (#t (error (rest ended))))))
 
@@ -90,10 +112,9 @@
   (fn (_ path folders date sink)
     (def fd (File open path (lit rdonly)))
     (when (< fd 0) (Err raise (lit io) "I can't find file" path))
-    (def t (tex-new (tex-font-finder folders) date sink))
-    (input-file! t (line-source fd))
+    (def t (tex-new (tex-font-finder folders) date sink (tex-input-opener (%input-folders path))))
+    (input-file! t (line-source fd) (fn (_) (File close fd)))
     (def ended (guard (e (pair (lit failed) e)) (pair (lit ran) (%obey t path))))
-    (File close fd)
     (match ((eq? (first ended) (lit ran)) (rest ended))
            ((Err err? (rest ended)) (Err raise (lit tex) ((rest ended) msg) path))
            (#t (error (rest ended))))))
@@ -106,12 +127,13 @@
     (match ((tex-file path (%font-folders path) date (fn (_ r) (Bytes put w r))) (Bytes written w))
            (#t ()))))
 
-; And for the string TEXT, its lines read as a file's are.
+; And for the string TEXT, its lines read as a file's are.  A file it
+; inputs is looked for here.
 (def tex-text
   (fn (_ text date)
     (def w (Bytes writer))
-    (def t (tex-new (tex-font-finder (%with-fonts ())) date (fn (_ r) (Bytes put w r))))
-    (input-file! t (string-source text))
+    (def t (tex-new (tex-font-finder (%with-fonts ())) date (fn (_ r) (Bytes put w r)) (tex-input-opener (list ""))))
+    (input-file! t (string-source text) (fn (_) ()))
     (match ((%obey t ()) (Bytes written w))
            (#t ()))))
 
@@ -152,4 +174,5 @@
              (Str8 append (first files) ".tex")
              (first files)))))))
 
-(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-text tex-font-finder)
+(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-text tex-font-finder
+         tex-input-opener)
