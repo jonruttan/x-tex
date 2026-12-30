@@ -28,10 +28,11 @@
   c-max-internal c-max-command c-undefined-cs c-end-cs-name c-expand-after c-no-expand c-if-test
   c-fi-or-else c-cs-name c-convert c-the c-call t-conds t-frozen-relax tok=? tok<? spec-width
   spec-stretch spec-shrink spec-stretch-order spec-shrink-order c-input t-open-input t-force-eof
-  t-naming t-null-cs t-cmd t-chr t-cs t-tok t-align t-nest t-par tx tx! cell-cmd cell-name
-  cell-code tex-error tex-missing define! cs-cell i-escape-char int-par)
+  t-naming t-boxes t-null-cs t-cmd t-chr t-cs t-tok t-align t-nest t-par tx tx! cell-cmd
+  cell-value cell-name cell-code tex-error tex-missing define! cs-cell i-escape-char int-par)
 (import tex/mouth get-next back-list! back-token! macro-input! noexpand-input! input-file!)
-(import tex/scan get-x-token scan-int scan-internal scan-normal-dimen scan-left-brace scan-file-name)
+(import tex/scan get-x-token scan-int scan-internal scan-normal-dimen scan-left-brace scan-file-name
+        scan-eight-bit-int)
 (import tex/arith scaled-string)
 (import x/core/doors int+ int- int/ int% int< int= char->int str-byte-ref str-byte-len str-byte-sub obj-same?)
 
@@ -451,7 +452,14 @@
       ((int= kind 12) (%ifx t))
       ((int= kind 14) #t)
       ((int= kind 15) #f)
-      (#t (tex-missing t "\\ifvoid, \\ifhbox, \\ifvbox and \\ifeof")))))
+      ; \ifvoid, \ifhbox and \ifvbox: a box register's state (tex.web 505).
+      ((if (int< 8 kind) (int< kind 12) #f)
+        ((fn (_ box)
+           (match ((int= kind 9) (null? box))
+                  ((null? box) #f)
+                  (#t (int= (vref 0 box) (if (int= kind 10) 0 1)))))
+         (cell-value (vref (scan-eight-bit-int t) (tx t t-boxes)))))
+      (#t (tex-missing t "\\ifeof")))))
 
 ; A conditional begins: its test is made, and what the test rules out is
 ; passed over (tex.web 498, 500, 509).

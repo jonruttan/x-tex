@@ -74,3 +74,15 @@ TeX (tests/fixtures/mk.sh, `tex -ini`), and the input sets \year, \month,
 ```
 ---
     (1052 #t)
+
+## vertical boxes and rules
+
+### \vbox and \vtop, to a height and spread by one, \baselineskip, \lineskip and \lineskiplimit between their boxes, \prevdepth, \boxmaxdepth, \vskip and its relatives, \hrule and \vrule named and running, \raise, \lower, \moveleft and \moveright, \setbox in and out of a group, \box, \copy, \wd, \ht and \dp, the box tests, \unhbox and \unvbox and their copies, \everyvbox, \hoffset and \voffset, and a register shipped as a page
+
+```tex
+(def made (tex-dvi "tests/fixtures/vbox.tex" ()))
+(def want (Bytes of-file "tests/fixtures/vbox.dvi"))
+(write (list (Bytes length made) (Bytes same? made want)))
+```
+---
+    (3004 #t)

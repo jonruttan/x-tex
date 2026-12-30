@@ -1,0 +1,43 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=1990 \month=3 \day=14 \time=159
+\font\rm=cmr10 \rm
+\shipout\vbox{\hbox{Ag}\hbox{By}}
+\baselineskip=12pt plus 1pt minus 1pt \lineskip=1pt plus 2pt \lineskiplimit=0pt
+\shipout\vbox{\hbox{Ag}\hbox{By}\hbox{}\hbox{C}\hbox{\vrule height 13pt}\hbox{D}}
+\boxmaxdepth=16383.99999pt
+\shipout\vbox{\hbox{Ag}\hbox{By}}
+\shipout\vbox to 100pt{\hbox{A}\vfil\hbox{B}\vskip 3pt plus 1fill\hbox{C}\kern-2pt\hbox{D}\vss\vfilneg\vfill}
+\shipout\vbox spread 10pt{\hbox{A}\hbox{B}\hbox{C}}
+\shipout\vbox to 25pt{\hbox{A}\hbox{B}\hbox{C}}
+\shipout\vbox to 10pt{\hbox{A}\hbox{B}\hbox{C}}
+\shipout\vtop{\hbox{Ag}\hbox{By}}
+\shipout\vtop{\kern 3pt\hbox{Ag}\hbox{By}}
+\shipout\vtop to 50pt{\hrule height 2pt\hbox{Ag}\vfil\hbox{By}}
+\shipout\hbox{A\vbox{\hbox{B}\hbox{C}}\vtop{\hbox{D}\hbox{E}}F\vbox{}\vtop{}G}
+\shipout\vbox{\hrule\hbox{A}\hrule height 1pt depth 2pt width 30pt\hbox{B}\hrule height 0pt\hrule width 0pt
+  \hrule depth 1pt height -1pt \hrule height 1pt width 20pt height 2pt}
+\shipout\hbox{A\vrule B\vrule width 1pt height 5pt depth 2pt C\vrule height -1pt D\vrule width 2pt. E}
+\shipout\hbox{A\raise 3pt\hbox{B}\lower 2pt\hbox{C}\raise 1pt\vbox{\hbox{D}}\lower 1pt \relax \hbox{}E}
+\shipout\vbox{\hbox{A}\moveright 5pt\hbox{B}\moveleft 3pt\vbox{\hbox{C}\hbox{D}}\hbox{E}}
+\setbox0=\hbox{Box} \setbox1\vbox{\hbox{X}\hbox{Yg}}
+\shipout\hbox{\the\wd0;\the\ht0;\the\dp0;\the\wd1;\the\ht1;\the\dp1;\the\wd2;\dimen0=\wd0 \the\dimen0}
+\shipout\hbox{\copy0\box0\box0\copy1|\ifvoid0 V\fi\ifvoid1 N\fi\ifhbox1 H\fi\ifvbox1 W\fi\ifhbox0 n\fi\ifvbox0 n\fi}
+\wd1=30pt \ht1=20pt \dp1=5pt \wd9=3pt \shipout\hbox{\box1;\ifvoid1 V\fi\the\wd9}
+{\setbox3\hbox{L}\global\setbox4\hbox{G}\setbox5\hbox{Q}{\shipout\hbox{\box5}}\shipout\hbox{\ifvoid5 v\fi\ifvoid3 \else L\fi}}
+\shipout\hbox{\ifvoid3 V\fi\box4}
+\setbox6\hbox{P} {\setbox6\hbox{Q} \shipout\hbox{\box6}} \shipout\hbox{[\box6]}
+\setbox6\hbox{P} {\shipout\hbox{\box6}} \shipout\hbox{[\box6]}
+\setbox0\hbox{un\hskip 5pt plus 1fil box} \shipout\hbox to 100pt{\unhcopy0|\unhbox0|\unhbox0}
+\setbox0\vbox{\hbox{a}\hbox{b}} \shipout\vbox{\hbox{c}\unvcopy0\unvbox0\hbox{d}\unvbox0}
+\shipout\vbox{\hbox{A}\prevdepth=-1000pt \hbox{B}\prevdepth=5pt\hbox{C}\edef\x{\the\prevdepth}\hbox{\x}}
+\shipout\vbox{\hbox{g}\kern 1pt\hbox{A}\hbox{g}\vskip 1pt\hbox{B}\hbox{g}\hrule\hbox{C}}
+\shipout\hbox{A.\spacefactor=1000 B\edef\x{\the\spacefactor}\x}
+\boxmaxdepth=1pt \shipout\vbox{\hbox{g}} \setbox0\vbox{\boxmaxdepth=16383.99999pt \hbox{g}} \shipout\hbox{\the\dp0\box0}
+\boxmaxdepth=16383.99999pt
+\everyvbox{\hbox{E}} \shipout\vbox{\hbox{a}} \shipout\vtop{\hbox{a}}\everyvbox{}
+\hoffset=5pt \voffset=7pt \shipout\vbox{\hbox{O}} \shipout\hbox{O}
+\hoffset=0pt \voffset=0pt
+\shipout\vbox{} \shipout\box9 \setbox0\vbox{\hbox{Z}} \shipout\box0 \shipout\copy0
+\setbox0\hbox{W} \shipout\copy0 \shipout\vbox{\box0 \copy0}
+\shipout\vbox to 30pt{\vskip 0pt plus 3pt\hbox{A}\vskip 0pt plus 3pt\hbox{B}\vskip 0pt plus 3pt\hbox{C}\vskip 0pt plus 3pt}
+\end

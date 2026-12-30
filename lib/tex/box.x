@@ -25,15 +25,20 @@
 (import tex/vec vref vset!)
 (import tex/state
   t-counts d-hfuzz d-overfull-rule dimen-par spec-width spec-stretch spec-shrink
-  spec-stretch-order spec-shrink-order t-fonts t-dvi tx cell-value tex-error tex-missing i-mag
-  i-time i-day i-month i-year int-par)
+  spec-stretch-order spec-shrink-order d-h-offset d-v-offset t-fonts t-dvi tx cell-value
+  tex-error tex-missing i-mag i-time i-day i-month i-year int-par)
 (import tex/arith real-zero real-one real-ratio real-times-round)
 (import tex/tfm tfm-width tfm-height tfm-depth)
 (import tex/dvi dvi-here dvi-synch-h! dvi-synch-v! dvi-prune! dvi-push! dvi-pop! dvi-place dvi-place! dvi-font! dvi-char!
-        dvi-page! dvi-end-page! dvi-size!)
+        dvi-rule! dvi-page! dvi-end-page! dvi-size!)
 (import x/core/doors int+ int- int* int/ int% int< int= int&)
 
-(def n-hlist 0) (def n-ligature 6) (def n-glue 10) (def n-kern 11) (def n-char 16)
+(def n-hlist 0) (def n-vlist 1) (def n-rule 2) (def n-ligature 6) (def n-glue 10) (def n-kern 11)
+(def n-char 16)
+
+; A rule's dimension left to run: it takes the size of the box the rule
+; is in (tex.web 138).
+(def rule-running (int- 0 (int* 16384 65536)))
 
 (def node-kind (fn (_ n) (vref 0 n)))
 (def char-node (fn (_ font c) (Vector of n-char font c)))
@@ -41,6 +46,8 @@
 (def kern-node (fn (_ width) (Vector of n-kern width 0)))
 (def glue-spec (fn (_ width stretch shrink) (Vector of width stretch shrink 0 0)))
 (def glue-node (fn (_ spec) (Vector of n-glue spec 0)))
+; A rule has a box's first slots, so its size is read as a box's is.
+(def rule-node (fn (_ width depth height) (Vector of n-rule width depth height)))
 
 (def box-width (fn (_ b) (vref 1 b)))
 (def box-depth (fn (_ b) (vref 2 b)))
@@ -64,12 +71,47 @@
     (match ((not (int= 0 (vref 3 totals))) 3) ((not (int= 0 (vref 2 totals))) 2)
            ((not (int= 0 (vref 1 totals))) 1) (#t 0))))
 
+; How a box's glue is set to make up X, what the box is to measure less
+; what its nodes do: (SIGN ORDER RATIO), the sign 1 for stretching and 2
+; for shrinking.  STRETCH and SHRINK are the totals by order of infinity,
+; and only glue of the highest order present moves.  A box with finite
+; shrink too little for it is overfull: the glue shrinks all it can and no
+; more, and when HORIZONTAL? and \overfullrule is above zero TeX marks it
+; with a rule (tex.web 657-667, 672-678).
+(def %glue-set
+  (fn (_ t x stretch shrink nodes horizontal?)
+    (match
+      ((int= x 0) (list 0 0 real-zero))
+      ((int< 0 x)
+        ((fn (_ o)
+           (if (int= 0 (vref o stretch)) (list 0 o real-zero) (list 1 o (real-ratio x (vref o stretch)))))
+         (%highest stretch)))
+      (#t
+        ((fn (_ o)
+           (match
+             ((int= 0 (vref o shrink)) (list 0 o real-zero))
+             ((if (int= o 0) (if (int< (vref o shrink) (int- 0 x)) (not (null? nodes)) #f) #f)
+               (do (when (if horizontal?
+                             (if (int< 0 (dimen-par t d-overfull-rule))
+                                 (int< (dimen-par t d-hfuzz) (int- (int- 0 x) (vref 0 shrink))) #f)
+                             #f)
+                     (tex-missing t "the rule that marks an overfull box"))
+                   (list 2 o real-one)))
+             (#t (list 2 o (real-ratio (int- 0 x) (vref o shrink))))))
+         (%highest shrink))))))
+
+; The stretch and the shrink of glue G are added to the totals.
+(def %total!
+  (fn (_ g stretch shrink)
+    (vset! (spec-stretch-order g) (%wrap (int+ (vref (spec-stretch-order g) stretch) (spec-stretch g))) stretch)
+    (vset! (spec-shrink-order g) (%wrap (int+ (vref (spec-shrink-order g) shrink) (spec-shrink g))) shrink)))
+
+; How far box or rule N is shifted: a rule is not.
+(def %shift (fn (_ n) (if (int= (node-kind n) n-rule) 0 (box-shift n))))
+
 ; The list NODES as a horizontal box: as high and as deep as the highest
 ; and the deepest of its nodes, and WIDTH wide when EXACTLY?, else WIDTH
-; wider than they are together.  Its glue stretches or shrinks to make up
-; the difference, each piece by the box's ratio times its own stretch or
-; shrink, and only glue of the highest order of infinity present moves
-; (tex.web 649-667).
+; wider than they are together (tex.web 649-656).
 (def hpack
   (fn (_ t nodes width exactly?)
     (def stretch (Vector of 0 0 0 0))
@@ -91,54 +133,95 @@
                      (%font t (vref 1 n)) (vref 2 n)))
                   ((int= kind n-kern) (self (rest l) (int+ w (vref 1 n)) h d))
                   ((int= kind n-glue)
-                    ((fn (_ g)
-                       (vset! (spec-stretch-order g) (%wrap (int+ (vref (spec-stretch-order g) stretch) (spec-stretch g))) stretch)
-                       (vset! (spec-shrink-order g) (%wrap (int+ (vref (spec-shrink-order g) shrink) (spec-shrink g))) shrink)
-                       (self (rest l) (int+ w (spec-width g)) h d))
-                     (vref 1 n)))
-                  ((int= kind n-hlist)
+                    (do (%total! (vref 1 n) stretch shrink)
+                        (self (rest l) (int+ w (spec-width (vref 1 n))) h d)))
+                  ((int< kind 3)
                     ((fn (_ s)
                        (self (rest l) (int+ w (box-width n))
                              (if (int< h (int- (box-height n) s)) (int- (box-height n) s) h)
                              (if (int< d (int+ (box-depth n) s)) (int+ (box-depth n) s) d)))
-                     (box-shift n)))
+                     (%shift n)))
                   (#t (tex-missing t "every kind of node in a horizontal box"))))
               (first l)))))
        nodes 0 0 0))
     (def natural (first size))
     (def w (if exactly? width (int+ natural width)))
-    (def x (int- w natural))
-    ; (SIGN ORDER RATIO): the sign 1 for stretching and 2 for shrinking.
-    (def set
-      (match
-        ((int= x 0) (list 0 0 real-zero))
-        ((int< 0 x)
-          ((fn (_ o)
-             (if (int= 0 (vref o stretch)) (list 0 o real-zero) (list 1 o (real-ratio x (vref o stretch)))))
-           (%highest stretch)))
-        (#t
-          ((fn (_ o)
-             (match
-               ((int= 0 (vref o shrink)) (list 0 o real-zero))
-               ((if (int= o 0) (if (int< (vref o shrink) (int- 0 x)) (not (null? nodes)) #f) #f)
-                 ; An overfull box: the glue shrinks all it can and no
-                 ; more.  With \overfullrule above zero TeX marks it.
-                 (do (when (if (int< 0 (dimen-par t d-overfull-rule))
-                               (int< (dimen-par t d-hfuzz) (int- (int- 0 x) (vref 0 shrink))) #f)
-                       (tex-missing t "the rule that marks an overfull box"))
-                     (list 2 o real-one)))
-               (#t (list 2 o (real-ratio (int- 0 x) (vref o shrink))))))
-           (%highest shrink)))))
+    (def set (%glue-set t (int- w natural) stretch shrink nodes #t))
     (Vector of n-hlist w (first (rest (rest size))) (first (rest size)) 0 nodes
             (first set) (first (rest set)) (first (rest (rest set))))))
 
+; The list NODES as a vertical box: as wide as the widest of its nodes,
+; HEIGHT high when EXACTLY?, else HEIGHT higher than they are together,
+; and as deep as its last box or rule, but no deeper than MOST: what is
+; over goes into the height (tex.web 668-671).
+(def vpack
+  (fn (_ t nodes height exactly? most)
+    (def stretch (Vector of 0 0 0 0))
+    (def shrink (Vector of 0 0 0 0))
+    ; (NATURAL DEPTH WIDTH)
+    (def size
+      ((fn (self l x d w)
+         (match
+           ((null? l) (list x d w))
+           (#t
+             ((fn (_ n)
+                (def kind (node-kind n))
+                (match
+                  ((int< kind 3)
+                    ((fn (_ across) (self (rest l) (int+ x (int+ d (box-height n))) (box-depth n) (if (int< w across) across w)))
+                     (int+ (box-width n) (%shift n))))
+                  ((int= kind n-glue)
+                    (do (%total! (vref 1 n) stretch shrink)
+                        (self (rest l) (int+ x (int+ d (spec-width (vref 1 n)))) 0 w)))
+                  ((int= kind n-kern) (self (rest l) (int+ x (int+ d (vref 1 n))) 0 w))
+                  (#t (tex-missing t "every kind of node in a vertical box"))))
+              (first l)))))
+       nodes 0 0 0))
+    (def d (first (rest size)))
+    (def natural (if (int< most d) (int- (int+ (first size) d) most) (first size)))
+    (def h (if exactly? height (int+ natural height)))
+    (def set (%glue-set t (int- h natural) stretch shrink nodes #f))
+    (Vector of n-vlist (first (rest (rest size))) (if (int< most d) most d) h 0 nodes
+            (first set) (first (rest set)) (first (rest (rest set))))))
+
+; A \vbox made a \vtop: its height is its first node's, when that is a
+; box or a rule, and the rest is depth (tex.web 1087).
+(def box-vtop!
+  (fn (_ box)
+    (def h ((fn (_ l) (if (null? l) 0 (if (int< (node-kind (first l)) 3) (box-height (first l)) 0))) (box-list box)))
+    (vset! 2 (int+ (int- (box-depth box) h) (box-height box)) box)
+    (vset! 3 h box)
+    box))
+
+; A box like BOX that can be put on a list in its own right.
+(def box-copy
+  (fn (_ b)
+    (Vector of (vref 0 b) (vref 1 b) (vref 2 b) (vref 3 b) (vref 4 b) (vref 5 b) (vref 6 b) (vref 7 b) (vref 8 b))))
+
+; The width glue G takes in a box whose glue is set by SIGN, ORDER and
+; RATIO, and what the box's glue has then been given: (WIDTH GIVEN TOTAL).
+; Glue is placed by the whole stretch or shrink so far, TOTAL, times the
+; ratio and rounded, less what earlier glue was GIVEN: the rounding of one
+; piece is made up in the next, and never adds up across the box (tex.web
+; 625, 634).
+(def %glue-width
+  (fn (_ g sign order ratio given total)
+    ((fn (_ moved)
+       (match ((null? moved) (list (spec-width g) given total))
+              (#t ((fn (_ now) (list (int+ (int- (spec-width g) given) now) now moved))
+                   (real-times-round ratio moved)))))
+     (match ((if (int= sign 1) (int= (spec-stretch-order g) order) #f) (int+ total (spec-stretch g)))
+            ((if (int= sign 2) (int= (spec-shrink-order g) order) #f) (int- total (spec-shrink g)))
+            (#t ())))))
+
+; BOX written out, S boxes deep, with its reference point at H and V.
+(def %box-out
+  (fn (_ t box h v s) (if (int= (node-kind box) n-vlist) (%vlist-out t box h v s) (%hlist-out t box h v s))))
+
 ; The horizontal box BOX written out with its left edge at H and its
-; baseline at V, S boxes deep (tex.web 619-625).  Glue is placed by the
-; whole stretch or shrink so far, times the box's ratio and rounded, less
-; what earlier glue was given: the rounding of one piece is made up in the
-; next, and never adds up across the box.
+; baseline at V, S boxes deep (tex.web 619-625).
 (def %hlist-out
-  (fn (out t box h v s)
+  (fn (_ t box h v s)
     (def d (tx t t-dvi))
     (when (int< 0 s) (dvi-push! d s))
     (def began (dvi-here d))
@@ -160,27 +243,76 @@
                  (vref 1 n) (vref 2 n)))
               ((int= kind n-kern) (self (rest l) (int+ at (vref 1 n)) given total))
               ((int= kind n-glue)
-                ((fn (_ g)
-                   ; MOVED is the stretch or shrink so far with this glue's,
-                   ; or nil when this glue keeps its natural width.
-                   ((fn (_ moved)
-                      (match ((null? moved) (self (rest l) (int+ at (spec-width g)) given total))
-                             (#t ((fn (_ now) (self (rest l) (int+ at (int+ (int- (spec-width g) given) now)) now moved))
-                                  (real-times-round ratio moved)))))
-                    (match ((if (int= sign 1) (int= (spec-stretch-order g) order) #f) (int+ total (spec-stretch g)))
-                           ((if (int= sign 2) (int= (spec-shrink-order g) order) #f) (int- total (spec-shrink g)))
-                           (#t ()))))
-                 (vref 1 n)))
-              ((int= kind n-hlist)
+                ((fn (_ got) (self (rest l) (int+ at (first got)) (first (rest got)) (first (rest (rest got)))))
+                 (%glue-width (vref 1 n) sign order ratio given total)))
+              ((int= kind n-rule)
+                ; A rule's height and depth are the box's where they were
+                ; left to run, and a rule with no area is not written.
+                ((fn (_ ht dp wd)
+                   (when (if (int< 0 (int+ ht dp)) (int< 0 wd) #f)
+                     (do (dvi-synch-h! d at)
+                         (dvi-synch-v! d (int+ v dp))
+                         (dvi-rule! d #t (int+ ht dp) wd)))
+                   (self (rest l) (int+ at wd) given total))
+                 (if (int= (box-height n) rule-running) (box-height box) (box-height n))
+                 (if (int= (box-depth n) rule-running) (box-depth box) (box-depth n))
+                 (box-width n)))
+              ((int< kind 2)
                 (do (unless (null? (box-list n))
                       ((fn (_ place)
-                         (out t n at (int+ v (box-shift n)) (int+ s 1))
+                         (%box-out t n at (int+ v (box-shift n)) (int+ s 1))
                          (dvi-place! d place))
                        (dvi-place d)))
                     (self (rest l) (int+ at (box-width n)) given total)))
               (#t (tex-missing t "every kind of node on a page"))))
           (first l))))
      (box-list box) h 0 0)
+    (dvi-prune! d began)
+    (when (int< 0 s) (dvi-pop! d began))))
+
+; The vertical box BOX written out with its left edge at H and its
+; baseline at V, S boxes deep (tex.web 629-637).
+(def %vlist-out
+  (fn (_ t box h v s)
+    (def d (tx t t-dvi))
+    (when (int< 0 s) (dvi-push! d s))
+    (def began (dvi-here d))
+    (def sign (vref 6 box))
+    (def order (vref 7 box))
+    (def ratio (vref 8 box))
+    ((fn (self l at given total)
+       (unless (null? l)
+         ((fn (_ n)
+            (def kind (node-kind n))
+            (match
+              ((int= kind n-kern) (self (rest l) (int+ at (vref 1 n)) given total))
+              ((int= kind n-glue)
+                ((fn (_ got) (self (rest l) (int+ at (first got)) (first (rest got)) (first (rest (rest got)))))
+                 (%glue-width (vref 1 n) sign order ratio given total)))
+              ((int= kind n-rule)
+                ((fn (_ thick wd)
+                   (when (if (int< 0 thick) (int< 0 wd) #f)
+                     (do (dvi-synch-h! d h)
+                         (dvi-synch-v! d (int+ at thick))
+                         (dvi-rule! d #f thick wd)))
+                   (self (rest l) (int+ at thick) given total))
+                 (int+ (box-height n) (box-depth n))
+                 (if (int= (box-width n) rule-running) (box-width box) (box-width n))))
+              ((int< kind 2)
+                (match
+                  ((null? (box-list n)) (self (rest l) (int+ at (int+ (box-height n) (box-depth n))) given total))
+                  (#t
+                    ((fn (_ base)
+                       (dvi-synch-v! d base)
+                       ((fn (_ place)
+                          (%box-out t n (int+ h (box-shift n)) base (int+ s 1))
+                          (dvi-place! d place))
+                        (dvi-place d))
+                       (self (rest l) (int+ base (box-depth n)) given total))
+                     (int+ at (box-height n))))))
+              (#t (tex-missing t "every kind of node on a page"))))
+          (first l))))
+     (box-list box) (int- v (box-height box)) 0 0)
     (dvi-prune! d began)
     (when (int< 0 s) (dvi-pop! d began))))
 
@@ -192,19 +324,22 @@
     (Str8 append " TeX output " (Str8 str (int-par t i-year)) "." (two (int-par t i-month)) "."
                  (two (int-par t i-day)) ":" (two (int/ (int-par t i-time) 60)) (two (int% (int-par t i-time) 60)))))
 
-; BOX is a page of the DVI file (tex.web 638-640).
+; BOX is a page of the DVI file, set \hoffset to the right and \voffset
+; down (tex.web 638-640).
 (def ship-out
   (fn (_ t box)
     (def d (tx t t-dvi))
     (def mag (int-par t i-mag))
     (when (if (int< mag 1) #t (int< 32768 mag)) (tex-error t "Illegal magnification has been changed to 1000"))
-    (dvi-size! d (int+ (box-height box) (box-depth box)) (box-width box))
+    (dvi-size! d (int+ (int+ (box-height box) (box-depth box)) (dimen-par t d-v-offset))
+               (int+ (box-width box) (dimen-par t d-h-offset)))
     ; A page carries \count0 to \count9 as they stand.
     (dvi-page! d
       ((fn (self i) (if (int< 9 i) () (pair (cell-value (vref i (tx t t-counts))) (self (int+ i 1))))) 0)
       mag (%stamp t))
-    (%hlist-out t box 0 (box-height box) 0)
+    (%box-out t box (dimen-par t d-h-offset) (int+ (box-height box) (dimen-par t d-v-offset)) 0)
     (dvi-end-page! d)))
 
-(provide tex/box n-hlist n-ligature n-glue n-kern n-char node-kind char-node ligature-node kern-node
-         glue-spec glue-node box-width box-depth box-height box-shift box-list hpack ship-out)
+(provide tex/box n-hlist n-vlist n-rule n-ligature n-glue n-kern n-char node-kind char-node ligature-node
+         kern-node glue-spec glue-node rule-node rule-running box-width box-depth box-height box-shift
+         box-list box-copy box-vtop! hpack vpack ship-out)

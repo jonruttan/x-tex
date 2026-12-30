@@ -35,6 +35,8 @@
 (def c-other-char 12) (def c-active-char 13) (def c-par-end 13) (def c-comment 14)
 (def c-stop 14) (def c-invalid-char 15) (def c-char-num 16) (def c-make-box 20)
 (def c-hskip 26) (def c-kern 29) (def c-leader-ship 31) (def c-ex-space 64) (def c-no-boundary 65)
+(def c-hmove 21) (def c-vmove 22) (def c-un-hbox 23) (def c-un-vbox 24) (def c-vskip 27)
+(def c-vrule 35) (def c-hrule 36) (def c-set-aux 79) (def c-set-box-dimen 83) (def c-set-box 98)
 (def c-min-internal 68) (def c-char-given 68) (def c-max-non-prefixed 70)
 (def c-assign-int 73) (def c-assign-dimen 74) (def c-assign-glue 75) (def c-def-code 85) (def c-set-font 87) (def c-def-font 88)
 (def c-begin-group 61) (def c-end-group 62) (def c-end-cs-name 67) (def c-register 89)
@@ -92,7 +94,8 @@
 (def t-open-input 36) ; the function that opens a file to \input by its path
 (def t-force-eof 37) ; whether \endinput has said the file being read ends with its line
 (def t-naming 38)    ; whether a file's name is being read
-(def t-slots 39)
+(def t-boxes 39)     ; the box registers: a cell's value is a box, or nil when void
+(def t-slots 40)
 
 (def tx (fn (_ t k) (obj-ref t (int+ k 1))))
 (def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
@@ -262,6 +265,8 @@
         "abovedisplayshortskip" "belowdisplayshortskip" "leftskip" "rightskip" "topskip"
         "splittopskip" "tabskip" "spaceskip" "xspaceskip" "parfillskip"))
 (def d-hfuzz 8) (def d-overfull-rule 16)
+(def d-line-skip-limit 2) (def d-box-max-depth 7) (def d-h-offset 18) (def d-v-offset 19)
+(def g-line-skip 0) (def g-baseline-skip 1)
 (def g-space-skip 12) (def g-xspace-skip 13)
 
 ; The value of dimension parameter N, and of glue parameter N.
@@ -278,7 +283,7 @@
 (def %toks-names
   (list "output" "everypar" "everymath" "everydisplay" "everyhbox" "everyvbox" "everyjob" "everycr"
         "errhelp"))
-(def k-output 0) (def k-every-hbox 4)
+(def k-output 0) (def k-every-hbox 4) (def k-every-vbox 5)
 
 ; The cell of token list parameter N; its value is a list of tokens.
 (def toks-cell (fn (_ t n) (vref n (tx t t-toks))))
@@ -360,6 +365,7 @@
     (tx! t t-open-input open-input)
     (tx! t t-force-eof #f)
     (tx! t t-naming #f)
+    (tx! t t-boxes (Vector build 256 (fn (_ n) (cell-make 1 0 () () -1))))
     (tx! t t-counts (Vector build 256 (fn (_ n) (cell-make 1 0 0 () -1))))
     (tx! t t-frozen-relax (cell-make 1 c-relax 256 "relax" -1))
     (def field (fn (_ k) (if (null? date) 0 (Assoc get k date))))
@@ -394,6 +400,9 @@
   spec-make spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order spec-zero
   prepare-mag! c-input c-toks-register c-assign-toks t-toks t-toks-regs t-open-input t-force-eof
   t-naming k-output k-every-hbox toks-cell
+  c-hmove c-vmove c-un-hbox c-un-vbox c-vskip c-vrule c-hrule c-set-aux c-set-box-dimen c-set-box
+  t-boxes d-line-skip-limit d-box-max-depth d-h-offset d-v-offset g-line-skip g-baseline-skip
+  k-every-vbox
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing

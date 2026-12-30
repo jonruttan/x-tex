@@ -97,10 +97,10 @@ was met on.
 ### a part of TeX x-tex does not have says so
 
 ```tex
-(write (guard (e (e msg)) (tex-text "\\ifvoid" ())))
+(write (guard (e (e msg)) (tex-text "\\ifeof" ())))
 ```
 ---
-    "! x-tex does not yet have \\ifvoid, \\ifhbox, \\ifvbox and \\ifeof.\nl.1"
+    "! x-tex does not yet have \\ifeof.\nl.1"
 
 ## dimensions and glue
 
@@ -153,6 +153,40 @@ was met on.
 ```
 ---
     ("! I can't find file `nosuch.tex'.\nl.2" "! I can't find file `nosuch.txt'.\nl.1" "! Undefined control sequence.\nl.2" "! Missing number, treated as zero.\nl.1")
+
+## boxes
+
+### a command in a list of the wrong kind
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
+(write (list (run "\\hbox{\\moveleft 1pt\\hbox{}}")
+             (run "\\setbox0\\vbox{\\raise 1pt\\hbox{}}")
+             (run "\\hbox{\\hrule}")
+             (run "\\setbox0\\vbox{\\spacefactor=1 }")))
+```
+---
+    ("! You can't use `\\moveleft' in restricted horizontal mode.\nl.1" "! You can't use `\\raise' in internal vertical mode.\nl.1" "! You can't use `\\hrule' here except with leaders.\nl.1" "! You can't use `\\spacefactor' in internal vertical mode.\nl.1")
+
+### no box where one must be, a box unpacked into a list of the other kind, and the wrong list's depth or space factor
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
+(write (list (run "\\setbox0=x")
+             (run "\\setbox0\\hbox{}\\setbox1\\vbox{\\unvbox0}")
+             (run "\\setbox0\\hbox{\\dimen0=\\prevdepth}")
+             (run "\\setbox0\\hbox{\\spacefactor=0 }")))
+```
+---
+    ("! A <box> was supposed to be here.\nl.1" "! Incompatible list can't be unboxed.\nl.1" "! Improper \\prevdepth.\nl.1" "! Bad space factor.\nl.1")
+
+### a box on the page with no \shipout waits for the page builder
+
+```tex
+(write (guard (e (e msg)) (tex-text "\\catcode`\\{=1 \\catcode`\\}=2 \\hbox{}" ())))
+```
+---
+    "! x-tex does not yet have the page builder.\nl.1"
 
 ## a string set
 
