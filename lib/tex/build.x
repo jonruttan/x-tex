@@ -32,19 +32,22 @@
   c-set-font c-def-font c-begin-group c-end-group c-end-cs-name c-register c-advance c-multiply
   c-divide c-prefix c-let c-shorthand-def c-def c-expand-after c-no-expand c-if-test c-fi-or-else
   c-cs-name c-convert c-the c-call t-expand t-frozen-relax tick! tok=? i-global-defs c-hskip
-  c-kern c-assign-dimen c-assign-glue g-space-skip g-xspace-skip glue-par registers spec-make
-  spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order c-input
-  c-toks-register c-assign-toks k-output k-every-hbox toks-cell t-cats t-sfs t-fonts t-font-count
-  t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx!
-  cell-cmd cell-value cell-name tex-error tex-missing group-begin! group-code group-end! define!
-  define-global! cs-cell primitive! i-mag int-par sf-code tex-make)
+  c-kern c-assign-dimen c-assign-glue t-dimens g-space-skip g-xspace-skip dimen-par glue-par
+  registers spec-make spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order
+  c-input c-toks-register c-assign-toks k-output k-every-hbox toks-cell c-hmove c-vmove c-un-hbox
+  c-un-vbox c-vskip c-vrule c-hrule c-set-aux c-set-box-dimen c-set-box t-boxes d-line-skip-limit
+  d-box-max-depth g-line-skip g-baseline-skip k-every-vbox t-cats t-sfs t-ints t-fonts
+  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par
+  t-done tx tx! cell-cmd cell-value cell-name tex-error tex-missing group-begin! group-code
+  group-end! define! define-global! cs-cell primitive! i-mag i-hang-after int-par sf-code tex-make)
 (import tex/mouth get-next back-input! back-token! back-list!)
 (import tex/scan get-x-token get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
         scan-int scan-char-num scan-eight-bit-int scan-file-name scan-normal-dimen scan-glue)
 (import tex/expand tex-expand scan-toks cs-string)
 (import tex/tfm tfm-load tfm-name tfm-design-size tfm-size tfm-param tfm-char? tfm-lig-kern)
 (import tex/dvi dvi-make dvi-finish!)
-(import tex/box char-node ligature-node kern-node glue-spec glue-node hpack ship-out)
+(import tex/box n-hlist n-vlist node-kind char-node ligature-node kern-node glue-spec glue-node rule-node rule-running
+        box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-len str-byte-ref char->int obj-same?)
 
 (def %vmode 1)
@@ -53,16 +56,40 @@
 ; The kinds of group.
 (def %simple-group 1)
 (def %hbox-group 2)
+(def %vbox-group 4)
+(def %vtop-group 5)
 (def %semi-simple-group 14)
 
-; Where a finished box goes: onto the current list, or out as a page.
-(def %to-list 0)
+; Where a finished box goes, as TeX numbers it (tex.web 1071): below
+; %box-flag onto the current list, shifted by that much; from %box-flag
+; into a box register, 256 further on for every level of grouping; and
+; %to-page out as a page.
+(def %box-flag 1073741824)
 (def %to-page 1073742336)
+
+; A vertical list's depth so far when its next box is to be set close
+; under the last, whatever \baselineskip says (tex.web 212).
+(def %ignore-depth -65536000)
 
 ; --- the list being built ----------------------------------------------------
 (def %frame (fn (_ t) (first (tx t t-nest))))
 (def %mode (fn (_ t) (vref 0 (%frame t))))
 (def %horizontal? (fn (_ t) ((fn (_ m) (if (int= m %hmode) #t (int= m (int- 0 %hmode)))) (%mode t))))
+(def %vertical? (fn (_ t) ((fn (_ m) (if (int= m %vmode) #t (int= m (int- 0 %vmode)))) (%mode t))))
+; A vertical list keeps the depth of its last box where a horizontal one
+; keeps its space factor.
+(def %prev-depth (fn (_ t) (vref 2 (%frame t))))
+(def %prev-depth! (fn (_ t d) (vset! 2 d (%frame t))))
+
+; TeX's words for a command the mode does not allow (tex.web 1050).
+(def %cant
+  (fn (_ t name)
+    (tex-error t
+      (Str8 append "You can't use `\\" name "' in "
+        ((fn (_ m) (match ((int= m %vmode) "vertical") ((int= m (int- 0 %vmode)) "internal vertical")
+                          ((int= m %hmode) "horizontal") (#t "restricted horizontal")))
+         (%mode t))
+        " mode"))))
 (def %append! (fn (_ t node) ((fn (_ f) (vset! 1 (pair node (vref 1 f)) f)) (%frame t))))
 (def %space-factor (fn (_ t) (vref 2 (%frame t))))
 (def %space-factor! (fn (_ t n) (vset! 2 n (%frame t))))
@@ -163,27 +190,118 @@
 
 ; A box construction begins, its box bound for WHERE: \hbox{ opens a group
 ; and a list in restricted horizontal mode (tex.web 1079-1083).
-(def %begin-box!
-  (fn (_ t where)
-    (unless (int= (tx t t-chr) (int+ 4 %hmode)) (tex-missing t "every kind of box"))
-    ; (EXACTLY? . WIDTH): the box's width, or how much wider than its
-    ; contents it is to be (tex.web 645).
-    (def spec
-      (match ((scan-keyword t "to") (pair #t (scan-normal-dimen t)))
-             ((scan-keyword t "spread") (pair #f (scan-normal-dimen t)))
-             (#t (pair #f 0))))
-    (group-begin! t %hbox-group (list where (first spec) (rest spec)))
-    (scan-left-brace t)
-    (tx! t t-nest (pair (Vector of (int- 0 %hmode) () 1000) (tx t t-nest)))
-    ; \everyhbox is read first in the box (tex.web 1083).
-    ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-hbox)))))
+; BOX goes on the vertical list being built, after the glue that sets its
+; baseline \baselineskip below the last box's: or \lineskip, when that
+; would bring them closer than \lineskiplimit (tex.web 679).
+(def %append-to-vlist!
+  (fn (_ t box)
+    (when (int< %ignore-depth (%prev-depth t))
+      ((fn (_ skip d)
+         (%append! t
+           (glue-node
+             (match ((int< d (dimen-par t d-line-skip-limit)) (glue-par t g-line-skip))
+                    (#t (spec-make d (spec-stretch skip) (spec-shrink skip)
+                                   (spec-stretch-order skip) (spec-shrink-order skip)))))))
+       (glue-par t g-baseline-skip)
+       (int- (int- (spec-width (glue-par t g-baseline-skip)) (%prev-depth t)) (box-height box))))
+    (%append! t box)
+    (%prev-depth! t (box-depth box))))
 
-; The box BOX is finished and goes WHERE it was bound (tex.web 1075).
+; The box BOX, or nil for a void one, is finished and goes WHERE it was
+; bound (tex.web 1075).
 (def %box-end!
   (fn (_ t where box)
-    (match ((int= where %to-page) (ship-out t box))
-           ((%horizontal? t) (do (%space-factor! t 1000) (%append! t box)))
-           (#t (tex-missing t "a box in a vertical list")))))
+    (match
+      ((int< where %box-flag)
+        (unless (null? box)
+          (do (vset! 4 where box)
+              (match ((%vertical? t)
+                       (do (when (int< 0 (%mode t)) (tex-missing t "the page builder"))
+                           (%append-to-vlist! t box)))
+                     (#t (do (%space-factor! t 1000) (%append! t box)))))))
+      ((int< where %to-page)
+        ((fn (_ n)
+           (if (int< n 256) (define! t (vref n (tx t t-boxes)) 0 box)
+               (define-global! t (vref (int- n 256) (tx t t-boxes)) 0 box)))
+         (int- where %box-flag)))
+      ((null? box) ())
+      (#t (ship-out t box)))))
+
+; What a paragraph's shape is until something says otherwise, set for the
+; group a vertical box makes (tex.web 1070).
+(def %normal-paragraph!
+  (fn (_ t)
+    ((fn (_ looseness hang-after hang-indent)
+       (unless (int= 0 (cell-value looseness)) (define! t looseness 0 0))
+       (unless (int= 1 (cell-value hang-after)) (define! t hang-after 0 1))
+       (unless (int= 0 (cell-value hang-indent)) (define! t hang-indent 0 0)))
+     (vref 19 (tx t t-ints)) (vref i-hang-after (tx t t-ints)) (vref 17 (tx t t-dimens)))))
+
+; A box begins, or one is taken from a register, to go WHERE (tex.web
+; 1079-1084).  The command's number says which: 0 \box, 1 \copy, 4 \vtop,
+; and 4 more than its mode for \vbox and \hbox.
+(def %begin-box!
+  (fn (_ t where)
+    (def which (tx t t-chr))
+    (match
+      ; \box leaves its register void, and no group puts the box back.
+      ((int= which 0)
+        ((fn (_ cell) ((fn (_ box) (vset! 2 () cell) (%box-end! t where box)) (cell-value cell)))
+         (vref (scan-eight-bit-int t) (tx t t-boxes))))
+      ((int= which 1)
+        ((fn (_ box) (%box-end! t where (if (null? box) () (box-copy box))))
+         (cell-value (vref (scan-eight-bit-int t) (tx t t-boxes)))))
+      ((int< which 4) (tex-missing t "\\lastbox and \\vsplit"))
+      (#t
+        ((fn (_ horizontal?)
+           ; (EXACTLY? . SIZE): the box's width or height, or how much
+           ; more than its contents' it is to be (tex.web 645).
+           (def spec
+             (match ((scan-keyword t "to") (pair #t (scan-normal-dimen t)))
+                    ((scan-keyword t "spread") (pair #f (scan-normal-dimen t)))
+                    (#t (pair #f 0))))
+           (group-begin! t (match (horizontal? %hbox-group) ((int= which 4) %vtop-group) (#t %vbox-group))
+                         (list where (first spec) (rest spec)))
+           (scan-left-brace t)
+           (unless horizontal? (%normal-paragraph! t))
+           (tx! t t-nest
+             (pair (if horizontal? (Vector of (int- 0 %hmode) () 1000) (Vector of (int- 0 %vmode) () %ignore-depth))
+                   (tx t t-nest)))
+           ; \everyhbox or \everyvbox is read first in the box.
+           ((fn (_ every) (unless (null? every) (back-list! t every)))
+            (cell-value (toks-cell t (if horizontal? k-every-hbox k-every-vbox)))))
+         (int= which (int+ 4 %hmode)))))))
+
+; The box that must come next goes WHERE (tex.web 1084).
+(def %scan-box!
+  (fn (_ t where)
+    (get-non-blank-non-relax t)
+    (unless (int= (tx t t-cmd) c-make-box) (tex-error t "A <box> was supposed to be here"))
+    (%begin-box! t where)))
+
+; A rule, with the sizes that follow it by name.  What is not named is
+; four tenths of a point thick and runs the length of the box the rule
+; is in (tex.web 463).
+(def %rule-spec
+  (fn (_ t upright?)
+    ((fn (self w h d)
+       (match ((scan-keyword t "width") (self (scan-normal-dimen t) h d))
+              ((scan-keyword t "height") (self w (scan-normal-dimen t) d))
+              ((scan-keyword t "depth") (self w h (scan-normal-dimen t)))
+              (#t (rule-node w d h))))
+     (if upright? 26214 rule-running) (if upright? rule-running 26214) (if upright? rule-running 0))))
+
+; The contents of a box register join the current list, a box of KIND:
+; with command number 1 the register keeps them (tex.web 1110).
+(def %unpackage!
+  (fn (_ t kind)
+    (def copy? (int= (tx t t-chr) 1))
+    (def cell (vref (scan-eight-bit-int t) (tx t t-boxes)))
+    (def box (cell-value cell))
+    (unless (null? box)
+      (do (unless (int= (node-kind box) kind) (tex-error t "Incompatible list can't be unboxed"))
+          (unless copy? (vset! 2 () cell))
+          ((fn (_ f) (vset! 1 (List append (List reverse (box-list box)) (vref 1 f)) f)) (%frame t))))))
 
 ; A right brace ends the innermost group, and the box it closes (tex.web
 ; 1068, 1086).
@@ -197,6 +315,16 @@
                 (tx! t t-nest (rest (tx t t-nest)))
                 (%box-end! t (first words) (hpack t nodes (first (rest (rest words))) (first (rest words)))))
               (group-end! t) (List reverse (vref 1 (%frame t)))))
+           ; A vertical box is no deeper than \boxmaxdepth as it stands
+           ; inside the box (tex.web 1086).
+           ((if (int= code %vbox-group) #t (int= code %vtop-group))
+             ((fn (_ most)
+                ((fn (_ words nodes)
+                   (tx! t t-nest (rest (tx t t-nest)))
+                   ((fn (_ box) (%box-end! t (first words) (if (int= code %vtop-group) (box-vtop! box) box)))
+                    (vpack t nodes (first (rest (rest words))) (first (rest words)) most)))
+                 (group-end! t) (List reverse (vref 1 (%frame t)))))
+              (dimen-par t d-box-max-depth)))
            ((int= code %semi-simple-group) (tex-error t "Extra }, or forgotten \\endgroup"))
            (#t (tex-missing t "every kind of group")))))
 
@@ -441,6 +569,32 @@
       ((int= cmd c-toks-register) ((fn (_ cell) (%toks! t cell def!)) (vref (scan-eight-bit-int t) (registers t 3))))
       ((int= cmd c-assign-dimen)
         ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-normal-dimen t))) (tx t t-chr)))
+      ((int= cmd c-set-box)
+        ((fn (_ n) (scan-optional-equals t) (%scan-box! t (int+ %box-flag (if global? (int+ n 256) n))))
+         (scan-eight-bit-int t)))
+      ; \wd, \ht and \dp change the box itself, whatever the group, and a
+      ; void register stays void (tex.web 1247).
+      ((int= cmd c-set-box-dimen)
+        ((fn (_ which)
+           ((fn (_ cell)
+              (scan-optional-equals t)
+              ((fn (_ size) (unless (null? (cell-value cell)) (vset! which size (cell-value cell))))
+               (scan-normal-dimen t)))
+            (vref (scan-eight-bit-int t) (tx t t-boxes))))
+         (tx t t-chr)))
+      ; \prevdepth and \spacefactor belong to the list being built (tex.web
+      ; 1243).
+      ((int= cmd c-set-aux)
+        ((fn (_ which)
+           (unless (int= which (if (%vertical? t) %vmode %hmode))
+             (%cant t (if (int= which %vmode) "prevdepth" "spacefactor")))
+           (scan-optional-equals t)
+           (match ((int= which %vmode) (%prev-depth! t (scan-normal-dimen t)))
+                  (#t ((fn (_ n)
+                         (when (if (int< n 1) #t (int< 32767 n)) (tex-error t "Bad space factor"))
+                         (%space-factor! t n))
+                       (scan-int t)))))
+         (tx t t-chr)))
       ((int= cmd c-assign-glue)
         ((fn (_ cell) (scan-optional-equals t) (def! cell 0 (scan-glue t))) (tx t t-chr)))
       ((int= cmd c-register)
@@ -486,7 +640,31 @@
                (#t (tex-error t "Extra \\endgroup"))))
       ((int= cmd c-end-cs-name) (tex-error t "Extra \\endcsname"))
       ((int= cmd c-kern)
-        (if (%horizontal? t) (%append! t (kern-node (scan-normal-dimen t))) (tex-missing t "a kern in a vertical list")))
+        (if (if (%horizontal? t) #t (%vertical? t)) (%append! t (kern-node (scan-normal-dimen t)))
+            (tex-missing t "math")))
+      ((int= cmd c-vskip)
+        (if (%vertical? t) ((fn (_ g) (%append! t (glue-node g))) (%hskip-glue t (tx t t-chr)))
+            (tex-error t "Missing } inserted")))
+      ((int= cmd c-hrule)
+        (if (%vertical? t) (do (%append! t (%rule-spec t #f)) (%prev-depth! t %ignore-depth))
+            (tex-error t "You can't use `\\hrule' here except with leaders")))
+      ((int= cmd c-vrule)
+        (if (%horizontal? t) (do (%append! t (%rule-spec t #t)) (%space-factor! t 1000))
+            (tex-missing t "paragraphs")))
+      ; \moveleft and \moveright shift a box in a vertical list, \raise
+      ; and \lower one in a horizontal list (tex.web 1073).
+      ((int= cmd c-hmove)
+        ((fn (_ left?)
+           (unless (%vertical? t) (%cant t (if left? "moveleft" "moveright")))
+           ((fn (_ by) (%scan-box! t (if left? (int- 0 by) by))) (scan-normal-dimen t)))
+         (int= (tx t t-chr) 1)))
+      ((int= cmd c-vmove)
+        ((fn (_ up?)
+           (unless (%horizontal? t) (%cant t (if up? "raise" "lower")))
+           ((fn (_ by) (%scan-box! t (if up? (int- 0 by) by))) (scan-normal-dimen t)))
+         (int= (tx t t-chr) 1)))
+      ((int= cmd c-un-hbox) (if (%horizontal? t) (%unpackage! t n-hlist) (tex-missing t "paragraphs")))
+      ((int= cmd c-un-vbox) (if (%vertical? t) (%unpackage! t n-vlist) (tex-error t "Missing } inserted")))
       ((int= cmd c-hskip)
         (if (%horizontal? t) ((fn (_ g) (%append! t (glue-node g))) (%hskip-glue t (tx t t-chr)))
             (tex-missing t "paragraphs")))
@@ -496,7 +674,7 @@
       ((if (int= cmd c-stop) (not (null? (tx t t-cs))) #f)
         (match ((int= (%mode t) %vmode) (tx! t t-done #t))
                (#t (tex-error t "Missing } inserted"))))
-      ((int= cmd c-make-box) (%begin-box! t %to-list))
+      ((int= cmd c-make-box) (%begin-box! t 0))
       ((int= cmd c-leader-ship)
         (do (unless (int= (tx t t-chr) 99) (tex-missing t "leaders"))
             (get-non-blank-non-relax t)
@@ -523,6 +701,33 @@
     (primitive! t "nullfont" c-set-font 0)
     (primitive! t "shipout" c-leader-ship 99)
     (primitive! t "hbox" c-make-box (int+ 4 %hmode))
+    (primitive! t "vbox" c-make-box (int+ 4 %vmode))
+    (primitive! t "vtop" c-make-box 4)
+    (primitive! t "box" c-make-box 0)
+    (primitive! t "copy" c-make-box 1)
+    (primitive! t "lastbox" c-make-box 2)
+    (primitive! t "vsplit" c-make-box 3)
+    (primitive! t "setbox" c-set-box 0)
+    (primitive! t "wd" c-set-box-dimen 1)
+    (primitive! t "dp" c-set-box-dimen 2)
+    (primitive! t "ht" c-set-box-dimen 3)
+    (primitive! t "moveleft" c-hmove 1)
+    (primitive! t "moveright" c-hmove 0)
+    (primitive! t "raise" c-vmove 1)
+    (primitive! t "lower" c-vmove 0)
+    (primitive! t "unhbox" c-un-hbox 0)
+    (primitive! t "unhcopy" c-un-hbox 1)
+    (primitive! t "unvbox" c-un-vbox 0)
+    (primitive! t "unvcopy" c-un-vbox 1)
+    (primitive! t "vfil" c-vskip 0)
+    (primitive! t "vfill" c-vskip 1)
+    (primitive! t "vss" c-vskip 2)
+    (primitive! t "vfilneg" c-vskip 3)
+    (primitive! t "vskip" c-vskip 4)
+    (primitive! t "hrule" c-hrule 0)
+    (primitive! t "vrule" c-vrule 0)
+    (primitive! t "prevdepth" c-set-aux %vmode)
+    (primitive! t "spacefactor" c-set-aux %hmode)
     (primitive! t "sfcode" c-def-code (lit sf))
     (primitive! t "count" c-register 0)
     (primitive! t "dimen" c-register 1)
@@ -561,7 +766,7 @@
             "ifvbox" "ifx" "ifeof" "iftrue" "iffalse" "ifcase"))
     (all! c-fi-or-else 2 (list "fi" "else" "or"))
     (tx! t t-expand tex-expand)
-    (tx! t t-nest (list (Vector of %vmode () 0)))
+    (tx! t t-nest (list (Vector of %vmode () %ignore-depth)))
     (tx! t t-dvi (dvi-make sink))
     t))
 

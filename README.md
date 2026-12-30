@@ -19,17 +19,17 @@ A run starts as IniTeX does, with the primitives and no format.
 | Part | Module | State |
 |---|---|---|
 | Font metrics (TFM), scaled as TeX scales them | `tex/tfm` | characters, ligature and kern programs, parameters |
-| The DVI file, with TeX's choice of `w x y z` moves | `tex/dvi` | preamble, pages, fonts, postamble; no rules yet |
+| The DVI file, with TeX's choice of `w x y z` moves | `tex/dvi` | preamble, pages, fonts, rules, postamble |
 | Lines into tokens by category code, `^^` notation | `tex/mouth` | `\input`, `\endinput` |
 | Numbers, dimensions, glue, keywords, file names | `tex/scan` | every unit, `true` units, `fil` to `filll`; no math units |
-| Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\the` of a number, a dimension, glue or a token list; `\if`, `\ifcat`, `\ifnum`, `\ifdim`, `\ifodd`, `\ifx`, `\ifcase`, the mode tests |
+| Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\the` of a number, a dimension, glue or a token list; `\if`, `\ifcat`, `\ifnum`, `\ifdim`, `\ifodd`, `\ifx`, `\ifcase`, `\ifvoid`, `\ifhbox`, `\ifvbox`, the mode tests |
 | The table of equivalents and grouping | `tex/state` | `\catcode`, `\sfcode`, the integer, dimension and glue parameters, the token list parameters, `\count`, `\dimen`, `\skip`, `\toks`, fonts |
 | TeX's arithmetic | `tex/arith` | scaled multiplication and division, and the glue ratio, a double worked in whole numbers |
-| Boxes | `tex/box` | `\hbox`, `\hbox to` and `\hbox spread` with their glue set, `\shipout` |
-| The commands | `tex/build` | characters, spaces, `\spaceskip`, `\kern`, `\hskip`, `\hfil` and its kin, groups, `\def` and its kin, `\let`, `\futurelet`, `\chardef`, `\countdef`, `\dimendef`, `\skipdef`, `\toksdef`, `\everyhbox`, `\advance`, `\multiply`, `\divide`, `\font` with `at` and `scaled`, `\char`, `\end` |
+| Boxes | `tex/box` | `\hbox`, `\vbox` and `\vtop`, `to` a size and `spread` by one with their glue set, rules, `\shipout` with `\hoffset` and `\voffset` |
+| The commands | `tex/build` | characters, spaces, `\spaceskip`, `\kern`, `\hskip`, `\vskip`, `\hfil`, `\vfil` and their kin, `\hrule`, `\vrule`, the glue between the boxes of a vertical list, `\setbox`, `\box`, `\copy`, `\wd`, `\ht`, `\dp`, `\raise`, `\lower`, `\moveleft`, `\moveright`, `\unhbox`, `\unvbox` and their copies, `\prevdepth`, `\spacefactor`, groups, `\def` and its kin, `\let`, `\futurelet`, `\chardef`, `\countdef`, `\dimendef`, `\skipdef`, `\toksdef`, `\everyhbox`, `\advance`, `\multiply`, `\divide`, `\font` with `at` and `scaled`, `\char`, `\end` |
 
-Not yet: paragraphs and line breaking, the page builder, rules, the rule
-that marks an overfull box, vertical boxes, math, alignments, hyphenation,
+Not yet: paragraphs and line breaking, the page builder, leaders, the rule
+that marks an overfull box, `\lastbox`, `\vsplit`, math, alignments, hyphenation,
 marks, `\everypar` and its kin put to use, `\uppercase`, `\meaning`, the log file, error recovery,
 and formats, `plain.tex` among them. A run that meets one of these stops
 and says which.

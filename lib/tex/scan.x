@@ -18,8 +18,8 @@
   c-assign-int c-def-code c-max-internal c-max-command c-register t-expand tick! cs-token? tok<?
   c-assign-dimen c-assign-glue t-radix registers spec-make spec-width spec-stretch spec-shrink
   spec-stretch-order spec-shrink-order prepare-mag! c-toks-register c-assign-toks t-naming
-  t-fonts t-cur-font t-cmd t-chr t-cs t-tok t-align tx tx! cell-value cell-code tex-error
-  tex-missing i-mag int-par cat-code sf-code)
+  c-set-aux c-set-box-dimen t-boxes t-fonts t-cur-font t-cmd t-chr t-cs t-tok t-align t-nest tx
+  tx! cell-value cell-code tex-error tex-missing i-mag int-par cat-code sf-code)
 (import tex/arith xn-over-d round-decimals nx-plus-y)
 (import tex/tfm tfm-param)
 (import tex/mouth get-next back-input! back-list!)
@@ -110,6 +110,21 @@
            ((int= cmd c-assign-toks) (pair 3 (cell-value (tx t t-chr))))
            ((int= cmd c-toks-register) (pair 3 (cell-value (vref (scan-eight-bit-int t) (registers t 3)))))
            ((int= cmd c-char-given) (pair 0 (tx t t-chr)))
+           ; \wd, \ht and \dp of a box register, nothing when it is void.
+           ((int= cmd c-set-box-dimen)
+             ((fn (_ which)
+                ((fn (_ box) (pair 1 (if (null? box) 0 (vref which box))))
+                 (cell-value (vref (scan-eight-bit-int t) (tx t t-boxes)))))
+              (tx t t-chr)))
+           ; \prevdepth in a vertical list and \spacefactor in a horizontal
+           ; one: the command's number is the mode it belongs to (tex.web
+           ; 418).
+           ((int= cmd c-set-aux)
+             ((fn (_ frame vertical?)
+                (unless (int= (if vertical? 1 102) ((fn (_ m) (if (int< m 0) (int- 0 m) m)) (vref 0 frame)))
+                  (tex-error t (if vertical? "Improper \\prevdepth" "Improper \\spacefactor")))
+                (pair (if vertical? 1 0) (vref 2 frame)))
+              (first (tx t t-nest)) (int= (tx t t-chr) 1)))
            ((int= cmd c-register)
              ((fn (_ kind) (pair kind (cell-value (vref (scan-eight-bit-int t) (registers t kind))))) (tx t t-chr)))
            ((int= cmd c-def-code)

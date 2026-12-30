@@ -293,6 +293,15 @@
     (dvi-out! d c)
     (%s! d %h (int+ (%g d %h) width))))
 
+; A rule HEIGHT high and WIDTH wide with its lower left corner where the
+; reader is.  With SET? the reader moves right past it (tex.web 624, 633).
+(def dvi-rule!
+  (fn (_ d set? height width)
+    (dvi-out! d (if set? %set-rule %put-rule))
+    (dvi-four! d height)
+    (dvi-four! d width)
+    (when set? (%s! d %h (int+ (%g d %h) width)))))
+
 ; --- pages -------------------------------------------------------------------
 
 ; A page begins.  COUNTS are the ten numbers it is known by, MAG the
@@ -365,5 +374,5 @@
             #t)))))
 
 (provide tex/dvi dvi-make dvi-out! dvi-four! dvi-here dvi-synch-h! dvi-synch-v! dvi-prune!
-         dvi-push! dvi-pop! dvi-place dvi-place! dvi-font! dvi-char! dvi-page! dvi-end-page! dvi-size! dvi-pages
+         dvi-push! dvi-pop! dvi-place dvi-place! dvi-font! dvi-char! dvi-rule! dvi-page! dvi-end-page! dvi-size! dvi-pages
          dvi-finish!)
