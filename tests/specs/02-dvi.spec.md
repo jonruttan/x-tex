@@ -98,3 +98,25 @@ TeX (tests/fixtures/mk.sh, `tex -ini`), and the input sets \year, \month,
 ```
 ---
     (2360 #t)
+
+## paragraphs
+
+### a paragraph in a \vbox broken into lines: \hsize, \parindent, \noindent, \parskip, \parfillskip, \leftskip and \rightskip, \pretolerance, \tolerance and \emergencystretch, lines too full and too empty, \hangindent and \hangafter, \parshape, \looseness, \prevgraf, \everypar, breaks at glue, at a kern, at a penalty, after a hyphen and a dash, at \- and at \discretionary, a break forced and one forbidden, a paragraph ended by \vskip, by \hrule and by the box, an empty paragraph, a paragraph begun by a character, by \char, by \vrule, by \unhbox, by \indent and by a control space, and \lastbox of a line
+
+```tex
+(def made (tex-dvi "tests/fixtures/para.tex" ()))
+(def want (Bytes of-file "tests/fixtures/para.dvi"))
+(write (list (Bytes length made) (Bytes same? made want)))
+```
+---
+    (6968 #t)
+
+### paragraphs in plain TeX, its fonts not hyphenated: \medskip and \smallskip between them, \raggedright, \item, \itemitem, \narrower, \obeylines, \centerline and \line in a paragraph, \hang, \textindent, \llap and \break
+
+```tex
+(def made (tex-dvi "tests/fixtures/plainpar.tex" ()))
+(def want (Bytes of-file "tests/fixtures/plainpar.dvi"))
+(write (list (Bytes length made) (Bytes same? made want)))
+```
+---
+    (4232 #t)

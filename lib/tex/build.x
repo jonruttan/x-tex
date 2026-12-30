@@ -8,17 +8,18 @@
 ;
 ; TeX reads a token and does what it says in the mode it is in (tex.web
 ; parts 45 to 49): in vertical mode it is building a page, in horizontal
-; mode a line or the inside of an \hbox.  The lists being built nest, and
-; each is a frame, a vector (MODE NODES AUX): TeX's number for the mode,
-; negative inside a box, the nodes most recent first, and the space factor
-; in horizontal mode.
+; mode a paragraph or the inside of an \hbox.  The lists being built nest,
+; and each is a frame, a vector (MODE NODES AUX PREV-GRAF): TeX's number
+; for the mode, negative inside a box, the nodes most recent first, the
+; space factor in horizontal mode, and the lines of the last paragraph.
 ;
-; What is obeyed so far is what builds boxes and what plain.tex does as
-; it is read: assignments of every kind but those of math's own, boxes
-; and rules, glue, kerns and penalties, the words a run says, and \end.
-; There are no paragraphs and no page builder: a character in vertical
-; mode, or a box on the page with no \shipout, stops the run saying what
-; x-tex does not yet have, as does any command not written yet.
+; What is obeyed so far is what builds boxes and paragraphs in them, and
+; what plain.tex does as it is read: assignments of every kind but those
+; of math's own, boxes and rules, glue, kerns, penalties and
+; discretionaries, the words a run says, and \end.  There is no page
+; builder: a paragraph or a box on the page itself, with no \shipout,
+; stops the run saying what x-tex does not yet have, as does any command
+; not written yet.
 (module tex/build)
 
 (import tex/vec vref vset!)
@@ -39,10 +40,12 @@
   c-assign-mu-glue c-assign-font-dimen c-assign-font-int c-def-family c-hyph-data t-fams
   t-font-ids t-font-ints t-terminal code-table code-of i-default-hyphen-char i-default-skew-char
   c-after-assignment c-after-group t-after-token t-after-group t-hyph i-new-line-char
-  d-par-indent group-after! t-ints t-null-cs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs
-  t-tok t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx! cell-make cell-cmd cell-value
-  cell-name cell-code tex-error tex-missing group-begin! group-code group-end! define!
-  define-global! cs-cell active-cell primitive! i-mag i-hang-after int-par sf-code tex-make)
+  d-par-indent group-after! c-discretionary c-set-prev-graf c-set-shape t-par-shape
+  i-widow-penalty i-looseness d-hang-indent g-par-skip k-every-par t-ints t-null-cs t-fonts
+  t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par
+  t-done tx tx! cell-make cell-cmd cell-value cell-name cell-code tex-error tex-missing
+  group-begin! group-code group-end! define! define-global! cs-cell active-cell primitive! i-mag
+  i-hang-after int-par sf-code tex-make)
 (import tex/mouth get-next back-input! back-token! back-list!)
 (import x/codec/bytes)
 (import tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
@@ -53,7 +56,8 @@
 (import tex/dvi dvi-make dvi-finish!)
 (import tex/box n-hlist n-vlist n-char n-ligature n-glue n-kern n-penalty node-kind char-node ligature-node kern-node
         glue-spec glue-node rule-node rule-running penalty-node null-box
-        box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out)
+        box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node)
+(import tex/par line-break)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-len str-byte-ref str-byte-sub char->int obj-same?)
 
 (def %vmode 1)
@@ -65,6 +69,7 @@
 (def %vbox-group 4)
 (def %vtop-group 5)
 (def %semi-simple-group 14)
+(def %disc-group 10)
 
 ; Where a finished box goes, as TeX numbers it (tex.web 1071): below
 ; %box-flag onto the current list, shifted by that much; from %box-flag
@@ -82,8 +87,10 @@
 (def %mode (fn (_ t) (vref 0 (%frame t))))
 (def %horizontal? (fn (_ t) ((fn (_ m) (if (int= m %hmode) #t (int= m (int- 0 %hmode)))) (%mode t))))
 (def %vertical? (fn (_ t) ((fn (_ m) (if (int= m %vmode) #t (int= m (int- 0 %vmode)))) (%mode t))))
-; A vertical list keeps the depth of its last box where a horizontal one
-; keeps its space factor.
+; A list being built is (MODE NODES AUX PREV-GRAF), its nodes most recent
+; first.  A vertical list keeps the depth of its last box where a
+; horizontal one keeps its space factor, and the lines of the paragraph
+; last broken into it.
 (def %prev-depth (fn (_ t) (vref 2 (%frame t))))
 (def %prev-depth! (fn (_ t d) (vset! 2 d (%frame t))))
 
@@ -124,9 +131,15 @@
     (def has? (fn (_ c) (if (null? font) #f (tfm-char? font c))))
     ; LEFT is the character waiting to be put on the list, (CHAR . CHARS),
     ; CHARS the characters a ligature was made from, most recent first.
+    (def hyphen (vref 0 ((tx t t-font-ints) get f)))
+    ; In a paragraph a line may break after the font's hyphen, the last
+    ; character put down or the last a ligature was made from (tex.web
+    ; 1039).
     (def put! (fn (_ left)
                 (%append! t (match ((null? (rest left)) (char-node f (first left)))
-                                   (#t (ligature-node f (first left) (List reverse (rest left))))))))
+                                   (#t (ligature-node f (first left) (List reverse (rest left))))))
+                (when (if (int< 0 (%mode t)) (int= hyphen (if (null? (rest left)) (first left) (first (rest left)))) #f)
+                  (%append! t (disc-node () () ())))))
     ; The next character token's character, or nil when the next token is
     ; not one; that token is then the one last read.
     (def next
@@ -236,11 +249,13 @@
 ; group a vertical box makes (tex.web 1070).
 (def %normal-paragraph!
   (fn (_ t)
-    ((fn (_ looseness hang-after hang-indent)
+    ((fn (_ looseness hang-after hang-indent shape)
        (unless (int= 0 (cell-value looseness)) (define! t looseness 0 0))
        (unless (int= 1 (cell-value hang-after)) (define! t hang-after 0 1))
-       (unless (int= 0 (cell-value hang-indent)) (define! t hang-indent 0 0)))
-     (vref 19 (tx t t-ints)) (vref i-hang-after (tx t t-ints)) (vref 17 (tx t t-dimens)))))
+       (unless (int= 0 (cell-value hang-indent)) (define! t hang-indent 0 0))
+       (unless (null? (cell-value shape)) (define! t shape 0 ())))
+     (vref i-looseness (tx t t-ints)) (vref i-hang-after (tx t t-ints)) (vref d-hang-indent (tx t t-dimens))
+     (tx t t-par-shape))))
 
 ; A box begins, or one is taken from a register, to go WHERE (tex.web
 ; 1079-1084).  The command's number says which: 0 \box, 1 \copy, 2 \lastbox, 4 \vtop,
@@ -283,7 +298,7 @@
            (scan-left-brace t)
            (unless horizontal? (%normal-paragraph! t))
            (tx! t t-nest
-             (pair (if horizontal? (Vector of (int- 0 %hmode) () 1000) (Vector of (int- 0 %vmode) () %ignore-depth))
+             (pair (if horizontal? (Vector of (int- 0 %hmode) () 1000 0) (Vector of (int- 0 %vmode) () %ignore-depth 0))
                    (tx t t-nest)))
            ; \everyhbox or \everyvbox is read first in the box.
            ((fn (_ every) (unless (null? every) (back-list! t every)))
@@ -331,6 +346,79 @@
        words)
      (group-end! t))))
 
+; --- paragraphs --------------------------------------------------------------
+
+; A paragraph begins in the vertical list being built, after \parskip
+; when the list has anything in it: a horizontal list, begun with an empty
+; box \parindent wide when INDENT?, and \everypar read first (tex.web
+; 1091).  The lines of a paragraph on the page itself go to the page
+; builder.
+(def %new-graf!
+  (fn (_ t indent?)
+    (def f (%frame t))
+    (when (int< 0 (vref 0 f)) (tex-missing t "the page builder"))
+    (vset! 3 0 f)
+    (unless (null? (vref 1 f)) (%append! t (glue-node (glue-par t g-par-skip))))
+    (tx! t t-nest
+      (pair (Vector of %hmode (if indent? (list (null-box (dimen-par t d-par-indent))) ()) 1000 0) (tx t t-nest)))
+    ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-par)))))
+
+; What belongs in a paragraph was met in a vertical list: a paragraph
+; begins, and the token is read again in it (tex.web 1090).
+(def %back-to-new-graf! (fn (_ t) (back-input! t) (%new-graf! t #t)))
+
+; The paragraph being built ends and is broken into lines, which join the
+; vertical list it is in, a penalty after each where one is called for
+; (tex.web 1096).  A paragraph with nothing in it leaves nothing.
+(def %end-graf!
+  (fn (_ t)
+    (when (int= (%mode t) %hmode)
+      ((fn (_ recent)
+         (tx! t t-nest (rest (tx t t-nest)))
+         (unless (null? recent)
+           ((fn (_ f)
+              (vset! 3
+                (line-break t recent (int-par t i-widow-penalty) (vref 3 f)
+                  (fn (_ box penalty)
+                    (%append-to-vlist! t box)
+                    (unless (int= penalty 0) (%append! t (penalty-node penalty)))))
+                f))
+            (%frame t)))
+         (%normal-paragraph! t))
+       (vref 1 (%frame t))))))
+
+; What belongs in a vertical list was met in a paragraph: \par is read
+; first, and then the token again (tex.web 1094).
+(def %head-for-vmode!
+  (fn (_ t)
+    (if (int< (%mode t) 0) (tex-error t "Missing } inserted")
+        (do (back-input! t) (back-token! t (tx t t-par))))))
+
+; One of a discretionary's three lists begins, WHICH of them from 0.
+(def %disc-list!
+  (fn (_ t which)
+    (group-begin! t %disc-group (list which))
+    (scan-left-brace t)
+    (tx! t t-nest (pair (Vector of (int- 0 %hmode) () 1000 0) (tx t t-nest)))))
+
+; \- is a place a word may break with the font's hyphen, and
+; \discretionary one with three lists in braces to come: what ends the
+; line, what begins the next, and what stands there unbroken (tex.web
+; 1117).
+(def %discretionary!
+  (fn (_ t)
+    (match ((int= (tx t t-chr) 1)
+             ((fn (_ f)
+                ((fn (_ c)
+                   (%append! t
+                     (disc-node
+                       (if (if (int= f 0) #f (if (int< c 0) #f (if (int< c 256) (tfm-char? ((tx t t-fonts) get f) c) #f)))
+                           (list (char-node f c)) ())
+                       () ())))
+                 (vref 0 ((tx t t-font-ints) get f))))
+              (cell-value (tx t t-cur-font))))
+           (#t (do (%append! t (disc-node () () ())) (%disc-list! t 0))))))
+
 ; A right brace ends the innermost group, and the box it closes (tex.web
 ; 1068, 1086).
 (def %right-brace!
@@ -343,16 +431,37 @@
                 (tx! t t-nest (rest (tx t t-nest)))
                 (%box-end! t (first words) (hpack t nodes (first (rest (rest words))) (first (rest words)))))
               (%unsave! t) (List reverse (vref 1 (%frame t)))))
-           ; A vertical box is no deeper than \boxmaxdepth as it stands
-           ; inside the box (tex.web 1086).
+           ; A paragraph in a vertical box ends with the box.  The box is
+           ; no deeper than \boxmaxdepth as it stands inside the box
+           ; (tex.web 1086).
            ((if (int= code %vbox-group) #t (int= code %vtop-group))
              ((fn (_ most)
+                (%end-graf! t)
                 ((fn (_ words nodes)
                    (tx! t t-nest (rest (tx t t-nest)))
                    ((fn (_ box) (%box-end! t (first words) (if (int= code %vtop-group) (box-vtop! box) box)))
                     (vpack t nodes (first (rest (rest words))) (first (rest words)) most)))
                  (%unsave! t) (List reverse (vref 1 (%frame t)))))
               (dimen-par t d-box-max-depth)))
+           ; A discretionary's list holds characters, kerns, boxes and
+           ; rules, and its third no more than 255 of them (tex.web 1119).
+           ((int= code %disc-group)
+             ((fn (_ words nodes)
+                (tx! t t-nest (rest (tx t t-nest)))
+                ((fn (_ which disc count)
+                   (when (if (int= which 2) (int< 255 count) #f) (tex-error t "Discretionary list is too long"))
+                   (vset! (int+ which 1) nodes disc)
+                   (when (int< which 2) (%disc-list! t (int+ which 1))))
+                 (first words) (first (vref 1 (%frame t)))
+                 ((fn (self l k)
+                    (if (null? l) k
+                        ((fn (_ kind)
+                           (unless (if (int< kind 3) #t (if (int= kind n-kern) #t (if (int= kind n-ligature) #t (int= kind n-char))))
+                             (tex-error t "Improper discretionary list"))
+                           (self (rest l) (int+ k 1)))
+                         (node-kind (first l)))))
+                  nodes 0)))
+              (%unsave! t) (List reverse (vref 1 (%frame t)))))
            ((int= code %semi-simple-group) (tex-error t "Extra }, or forgotten \\endgroup"))
            (#t (tex-missing t "every kind of group")))))
 
@@ -496,7 +605,7 @@
        (unless (null? l)
          ((fn (_ n)
             (when (if (int= (node-kind n) n-char) #t (int= (node-kind n) n-ligature))
-              (%append! t (kern-node (tfm-italic ((tx t t-fonts) get (vref 1 n)) (vref 2 n))))))
+              (%append! t (explicit-kern-node (tfm-italic ((tx t t-fonts) get (vref 1 n)) (vref 2 n))))))
           (first l))))
      (vref 1 (%frame t)))))
 
@@ -804,6 +913,28 @@
             (scan-font-ident t)))
          (tx t t-chr)))
       ((int= cmd c-hyph-data) (%hyph-data! t))
+      ; \prevgraf is the vertical list's that the paragraph is in (tex.web
+      ; 1244).
+      ((int= cmd c-set-prev-graf)
+        ((fn (_ frame)
+           (scan-optional-equals t)
+           ((fn (_ n)
+              (when (int< n 0) (tex-error t (Str8 append "Bad \\prevgraf (" (Str8 str n) ")")))
+              (vset! 3 n frame))
+            (scan-int t)))
+         ((fn (self l) (if ((fn (_ m) (if (int= m %vmode) #t (int= m (int- 0 %vmode)))) (vref 0 (first l))) (first l)
+                           (self (rest l))))
+          (tx t t-nest))))
+      ; \parshape=N and N pairs, a line's indentation and its width
+      ; (tex.web 1248).
+      ((int= cmd c-set-shape)
+        (do (scan-optional-equals t)
+            (def! (tx t t-par-shape) 0
+              ((fn (self k)
+                 (if (int< k 1) ()
+                     ((fn (_ indent) ((fn (_ width) (pair (pair indent width) (self (int- k 1)))) (scan-normal-dimen t)))
+                      (scan-normal-dimen t))))
+               (scan-int t)))))
       ((int= cmd c-register)
         ((fn (_ kind)
            ((fn (_ cell)
@@ -835,11 +966,11 @@
     (match
       ((int= cmd c-relax) ())
       ((int= cmd c-spacer) (when (%horizontal? t) (%space! t)))
-      (character? (if (%horizontal? t) (%characters! t (tx t t-chr)) (tex-missing t "paragraphs")))
-      ((int= cmd c-char-num) (if (%horizontal? t) (%characters! t (scan-char-num t)) (tex-missing t "paragraphs")))
+      (character? (if (%horizontal? t) (%characters! t (tx t t-chr)) (%back-to-new-graf! t)))
+      ((int= cmd c-char-num) (if (%horizontal? t) (%characters! t (scan-char-num t)) (%back-to-new-graf! t)))
       ((int= cmd c-ex-space)
         (if (%horizontal? t) ((fn (_ sf) (%space-factor! t 1000) (%space! t) (%space-factor! t sf)) (%space-factor t))
-            (tex-missing t "paragraphs")))
+            (%back-to-new-graf! t)))
       ((int= cmd c-left-brace) (group-begin! t %simple-group ()))
       ((int= cmd c-right-brace) (%right-brace! t))
       ((int= cmd c-begin-group) (group-begin! t %semi-simple-group ()))
@@ -859,11 +990,12 @@
       ; \indent in a horizontal list is an empty box \parindent wide, and
       ; \noindent nothing (tex.web 1093).
       ((int= cmd c-start-par)
-        (match ((not (%horizontal? t)) (tex-missing t "paragraphs"))
+        (match ((not (%horizontal? t)) (%new-graf! t (int= (tx t t-chr) 1)))
                ((int= (tx t t-chr) 1)
                  (do (%append! t (null-box (dimen-par t d-par-indent))) (%space-factor! t 1000)))
                (#t ())))
       ((int= cmd c-ital-corr) (if (%vertical? t) (%cant t "/") (%italic-correction! t)))
+      ((int= cmd c-discretionary) (if (%vertical? t) (%back-to-new-graf! t) (%discretionary! t)))
       ; A math character belongs to math, and so do the quantities that
       ; can only be read (tex.web 1046, 1048).
       ((int= cmd c-math-given) (tex-error t "Missing $ inserted"))
@@ -872,17 +1004,17 @@
                                    ((int= n 3) "inputlineno") (#t "badness")))
                   (tx t t-chr))))
       ((int= cmd c-kern)
-        (if (if (%horizontal? t) #t (%vertical? t)) (%append! t (kern-node (scan-normal-dimen t)))
+        (if (if (%horizontal? t) #t (%vertical? t)) (%append! t (explicit-kern-node (scan-normal-dimen t)))
             (tex-missing t "math")))
       ((int= cmd c-vskip)
         (if (%vertical? t) ((fn (_ g) (%append! t (glue-node g))) (%hskip-glue t (tx t t-chr)))
-            (tex-error t "Missing } inserted")))
+            (%head-for-vmode! t)))
       ((int= cmd c-hrule)
         (if (%vertical? t) (do (%append! t (%rule-spec t #f)) (%prev-depth! t %ignore-depth))
-            (tex-error t "You can't use `\\hrule' here except with leaders")))
+            (if (int< (%mode t) 0) (tex-error t "You can't use `\\hrule' here except with leaders") (%head-for-vmode! t))))
       ((int= cmd c-vrule)
         (if (%horizontal? t) (do (%append! t (%rule-spec t #t)) (%space-factor! t 1000))
-            (tex-missing t "paragraphs")))
+            (%back-to-new-graf! t)))
       ; \moveleft and \moveright shift a box in a vertical list, \raise
       ; and \lower one in a horizontal list (tex.web 1073).
       ((int= cmd c-hmove)
@@ -895,17 +1027,19 @@
            (unless (%horizontal? t) (%cant t (if up? "raise" "lower")))
            ((fn (_ by) (%scan-box! t (if up? (int- 0 by) by))) (scan-normal-dimen t)))
          (int= (tx t t-chr) 1)))
-      ((int= cmd c-un-hbox) (if (%horizontal? t) (%unpackage! t n-hlist) (tex-missing t "paragraphs")))
-      ((int= cmd c-un-vbox) (if (%vertical? t) (%unpackage! t n-vlist) (tex-error t "Missing } inserted")))
+      ((int= cmd c-un-hbox) (if (%horizontal? t) (%unpackage! t n-hlist) (%back-to-new-graf! t)))
+      ((int= cmd c-un-vbox) (if (%vertical? t) (%unpackage! t n-vlist) (%head-for-vmode! t)))
       ((int= cmd c-hskip)
         (if (%horizontal? t) ((fn (_ g) (%append! t (glue-node g))) (%hskip-glue t (tx t t-chr)))
-            (tex-missing t "paragraphs")))
-      ; \par ends no paragraph inside an \hbox, and between paragraphs
-      ; there is none to end.
-      ((if (int= cmd c-par-end) (not (null? (tx t t-cs))) #f) ())
+            (%back-to-new-graf! t)))
+      ; \par ends the paragraph being built.  Inside an \hbox it ends
+      ; none, and between paragraphs it sets the next one's shape back
+      ; (tex.web 1070, 1094).
+      ((if (int= cmd c-par-end) (not (null? (tx t t-cs))) #f)
+        (if (%vertical? t) (%normal-paragraph! t) (%end-graf! t)))
       ((if (int= cmd c-stop) (not (null? (tx t t-cs))) #f)
         (match ((int= (%mode t) %vmode) (tx! t t-done #t))
-               (#t (tex-error t "Missing } inserted"))))
+               (#t (%head-for-vmode! t))))
       ((int= cmd c-make-box) (%begin-box! t 0))
       ((int= cmd c-leader-ship)
         (do (unless (int= (tx t t-chr) 99) (tex-missing t "leaders"))
@@ -983,6 +1117,10 @@
     (primitive! t "afterassignment" c-after-assignment 0)
     (primitive! t "aftergroup" c-after-group 0)
     (primitive! t "/" c-ital-corr 0)
+    (primitive! t "discretionary" c-discretionary 0)
+    (primitive! t "-" c-discretionary 1)
+    (primitive! t "parshape" c-set-shape 0)
+    (primitive! t "prevgraf" c-set-prev-graf 0)
     (primitive! t "count" c-register 0)
     (primitive! t "dimen" c-register 1)
     (primitive! t "skip" c-register 2)
@@ -1025,7 +1163,7 @@
             "ifvbox" "ifx" "ifeof" "iftrue" "iffalse" "ifcase"))
     (all! c-fi-or-else 2 (list "fi" "else" "or"))
     (tx! t t-expand tex-expand)
-    (tx! t t-nest (list (Vector of %vmode () %ignore-depth)))
+    (tx! t t-nest (list (Vector of %vmode () %ignore-depth 0)))
     (tx! t t-dvi (dvi-make sink))
     t))
 
