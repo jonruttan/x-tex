@@ -291,6 +291,49 @@ was met on.
 ---
     ("! Leaders not followed by proper glue.\nl.1" "! A <box> was supposed to be here.\nl.1" "! Leaders not followed by proper glue.\nl.1" "! Leaders not followed by proper glue.\nl.1")
 
+## alignments
+
+### an alignment tab, \cr, \crcr, \span, \noalign and \omit where no entry is being read
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 \\catcode`\\#=6 \\catcode`\\&=4 \\font\\rm=cmr10 \\rm " text) ()))))
+(write (list (run "\\vbox{a&b}")
+             (run "\\vbox{a\\cr}")
+             (run "\\vbox{a\\crcr}")
+             (run "\\vbox{a\\span}")
+             (run "\\noalign{a}")
+             (run "\\omit")
+             (run "\\halign{#\\cr\\noalign{a&b}}")
+             (run "\\halign{#\\cr a\\omit\\cr}")))
+```
+---
+    ("! Misplaced alignment tab character &.\nl.1" "! Misplaced \\cr.\nl.1" "! Misplaced \\crcr.\nl.1" "! Misplaced \\span.\nl.1" "! Misplaced \\noalign.\nl.1" "! Misplaced \\omit.\nl.1" "! Misplaced alignment tab character &.\nl.1" "! Misplaced \\omit.\nl.1")
+
+### a preamble with no # in a template, with two, and with a second place to repeat from; a row with more entries than the preamble has columns
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 \\catcode`\\#=6 \\catcode`\\&=4 \\font\\rm=cmr10 \\rm " text) ()))))
+(write (list (run "\\halign{a\\cr}")
+             (run "\\halign{\\cr}")
+             (run "\\halign{#a#\\cr}")
+             (run "\\halign{#&&#&&#\\cr}")
+             (run "\\halign{#\\cr a&b\\cr}")))
+```
+---
+    ("! Missing # inserted in alignment preamble.\nl.1" "! Missing # inserted in alignment preamble.\nl.1" "! Only one # is allowed per tab.\nl.1" "! Missing # inserted in alignment preamble.\nl.1" "! Extra alignment tab has been changed to \\cr.\nl.1")
+
+### an entry that ends inside a group of its own, an alignment tab inside one, an alignment that ends in an entry, and an \halign in a horizontal box
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 \\catcode`\\#=6 \\catcode`\\&=4 \\font\\rm=cmr10 \\rm " text) ()))))
+(write (list (run "\\halign{#\\cr\\begingroup a\\cr}")
+             (run "\\halign{#\\cr {b&b}\\cr}")
+             (run "\\halign{#\\cr a}")
+             (run "\\hbox{\\halign{#\\cr}}")))
+```
+---
+    ("! Missing \\endgroup inserted.\nl.1" "! Missing } inserted.\nl.1" "! Missing \\cr inserted.\nl.1" "! Missing } inserted.\nl.1")
+
 ## paragraphs
 
 ### glue that shrinks without limit, a discretionary that holds glue, lines counted below none, a pattern given twice, patterns after a paragraph is hyphenated, and a language that changes in a paragraph

@@ -1,0 +1,69 @@
+% tests/fixtures/spans.tex -- alignments: spans, pages, and what leaves an entry
+%
+% Entries wider than the columns they span, rows broken across pages with
+% \everycr, marks and \vadjust in entries, alignments too wide for their
+% size, templates made by macros, and vertical alignments.
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6 \catcode`\&=4
+\year=2026 \month=1 \day=1 \time=0
+\font\rm=cmr10 \font\bf=cmbx10 \rm
+\hsize=300pt \vsize=200pt \parindent=20pt \baselineskip=12pt \topskip=10pt \maxdepth=2pt
+\tolerance=10000 \parfillskip=0pt plus 1fil
+\def\hidewidth{\hskip-1000pt plus 1fill}
+\def\strut{\vrule height 8.5pt depth 3.5pt width 0pt}
+\output={\shipout\vbox{\box255\hbox to\hsize{\hfil\number\count0\hfil}}\global\advance\count0 by 1 }
+\count0=1
+% a span wider than its columns
+\halign{[#]\tabskip=4pt&[#]&[#]\tabskip=0pt\cr
+a&b&c\cr
+\omit a much wider entry spanning two\span\omit&c\cr
+a&\omit\span\omit b and c together, wider still\cr
+\omit\span\omit\span\omit all three of them at once, the widest by far\cr
+\omit\hidewidth hidden width entry\hidewidth&b&c\cr}
+% rows across pages, marks, vadjust and insertions out of entries
+\everycr={\noalign{\penalty5}}
+\halign to\hsize{\strut#\hfil\tabskip=0pt plus 1fil&\hfil\bf#\cr
+row one\mark{one}&1\cr
+row two\vadjust{\kern2pt}&2\cr
+row three&3\cr
+row four&4\cr
+row five&5\cr
+row six&6\cr
+row seven&7\cr
+row eight&8\cr
+row nine&9\cr
+row ten&10\cr
+row eleven&11\cr
+row twelve&12\cr
+row thirteen&13\cr
+row fourteen&14\cr
+row fifteen&15\cr
+row sixteen&16\cr
+row seventeen&17\cr
+row eighteen&18\cr}
+\everycr={}
+% an alignment too wide for its size, and one that shrinks
+\halign to 60pt{#\tabskip=10pt minus 4pt&#\cr
+some words&more words\cr}
+\halign to 100pt{#\tabskip=10pt minus 8pt&#\cr
+some words&more words\cr}
+% templates with groups, macros and \span in the preamble
+\def\pre{\bf}\def\col{\hfil##\hfil}
+\halign{{\pre#}\hskip 10pt &\span\col&\tabskip=3pt#\span\pre\cr
+bold&centred&end\cr
+\vbox{\hsize=60pt \parindent=0pt a small paragraph in a box in an entry}&x&y\cr}
+% vertical alignments
+\noindent\valign{#\vfil\tabskip=2pt&\vfil#\cr
+\hbox{top}&\hbox{bottom}\cr
+\hbox{a}\hbox{b}\hbox{c}&\hbox{d}\cr
+\noalign{\hskip 10pt \vrule width 1pt\hskip 10pt }
+\hsize=50pt \noindent a paragraph that is set in a column&\omit\hbox{o}\cr}
+\par
+\valign to 40pt{#\cr\hbox{x}\vskip 0pt plus 1fil\hbox{y}\cr}
+\par
+\vbox{\halign{#\cr in a box\cr\noalign{\hrule} two\cr}}
+\setbox1=\vbox{\tabskip=1pt plus 1fil\halign to 80pt{#&#\cr l&r\cr\noalign{\hrule height 1pt}ll&rr\cr}}
+\hbox{\copy1\hskip 10pt \box1}
+\halign{#&#\cr}
+\halign{#&#\cr\noalign{\hbox{only this}}}
+\halign{#\cr\omit\cr\cr x\cr}
+\end

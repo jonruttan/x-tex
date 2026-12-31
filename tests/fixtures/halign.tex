@@ -1,0 +1,32 @@
+% tests/fixtures/halign.tex -- alignments: templates, \tabskip, \noalign, \omit and \span
+%
+% The size an alignment is given, a preamble that repeats, a \valign in a
+% paragraph, and an alignment in an entry of another.
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6 \catcode`\&=4
+\year=2026 \month=1 \day=1 \time=0
+\font\rm=cmr10 \rm
+\hsize=300pt \vsize=500pt \parindent=20pt \baselineskip=12pt
+\tolerance=10000
+\halign{#\hfil&\hfil#\cr
+one&two\cr
+three three&four\cr
+\noalign{\kern3pt\hrule\kern3pt}
+a&b\cr}
+\tabskip=5pt plus 10pt
+\halign to 200pt{#\tabskip=10pt plus 1fil&\hfil#\hfil\tabskip=0pt&&[#]\cr
+x&y&z&w&v\cr
+\omit only&\span\omit spanned over two\cr
+long entry here&m\cr
+\noalign{\vskip 4pt}
+p&q&r\crcr}
+\tabskip=0pt
+\halign spread 30pt{\tabskip 0pt plus 1pt#&#\tabskip=3pt\cr
+aa&bb\cr
+\hfil c&d\hfil\cr
+wide wide&\omit\cr}
+A paragraph with \valign{#\vfil\cr\hbox{a}\cr\noalign{\kern4pt\vrule\kern4pt}\hbox{b}\hbox{c}\cr} inside it.
+\par
+\halign{\hbox to 50pt{#\hfil}\vrule&&\ #\cr
+nested&\vbox{\halign{#\cr i\cr ii\cr}}&x\cr
+last&row&of&many\cr}
+\end

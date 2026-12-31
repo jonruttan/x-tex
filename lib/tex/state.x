@@ -55,6 +55,8 @@
 (def c-toks-register 71) (def c-assign-toks 72)
 (def c-cs-name 107) (def c-convert 108) (def c-the 109) (def c-call 111)
 (def c-top-bot-mark 110)
+; The commands of alignments (tex.web 208): c-endv ends a column's template.
+(def c-endv 9) (def c-halign 32) (def c-valign 33) (def c-no-align 34) (def c-omit 63)
 
 ; In a macro's token list a parameter of its text is the token of command
 ; c-match, the end of that text the token of c-end-match, and parameter N
@@ -117,7 +119,9 @@
 (def t-par-shape 51) ; the cell of \parshape: nil, or a list of (INDENT . WIDTH), a line each
 (def t-page 52)      ; the page being made, which tex/page keeps
 (def t-marks 53)     ; the marks: \topmark, \firstmark, \botmark, \splitfirstmark, \splitbotmark, each tokens or nil
-(def t-slots 54)
+(def t-aligns 54)    ; the alignments being built, innermost first, which tex/align keeps
+(def t-endv 55)      ; the token a column's template ends with
+(def t-slots 56)
 
 (def tx (fn (_ t k) (obj-ref t (int+ k 1))))
 (def tx! (fn (_ t k v) (obj-set! t (int+ k 1) v)))
@@ -316,6 +320,7 @@
 (def g-space-skip 12) (def g-xspace-skip 13)
 (def d-vsize 4) (def d-max-depth 5) (def g-top-skip 9)
 (def d-split-max-depth 6) (def g-split-top-skip 10) (def i-floating-penalty 42) (def i-holding-inserts 53)
+(def g-tab-skip 11)
 
 ; The value of dimension parameter N, and of glue parameter N.
 (def dimen-par (fn (_ t n) (cell-value (vref n (tx t t-dimens)))))
@@ -342,7 +347,7 @@
 (def %toks-names
   (list "output" "everypar" "everymath" "everydisplay" "everyhbox" "everyvbox" "everyjob" "everycr"
         "errhelp"))
-(def k-output 0) (def k-every-hbox 4) (def k-every-vbox 5) (def k-every-par 1)
+(def k-output 0) (def k-every-hbox 4) (def k-every-vbox 5) (def k-every-par 1) (def k-every-cr 7)
 
 ; The cell of token list parameter N; its value is a list of tokens.
 (def toks-cell (fn (_ t n) (vref n (tx t t-toks))))
@@ -441,6 +446,8 @@
     (tx! t t-mu-regs (Vector build 256 (fn (_ n) (cell-make 1 0 spec-zero () -1))))
     (tx! t t-terminal terminal)
     (tx! t t-hyph ())
+    (tx! t t-aligns ())
+    (tx! t t-endv (cell-make 1 c-endv 0 "endtemplate" -1))
     (tx! t t-marks (Vector make 5 ()))
     (tx! t t-last-badness 0)
     (tx! t t-par-shape (cell-make 1 0 () () -1))
@@ -501,7 +508,7 @@
   g-left-skip g-right-skip g-par-fill-skip k-every-par
   c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page i-output-penalty d-vsize
   d-max-depth g-top-skip c-top-bot-mark t-marks d-split-max-depth g-split-top-skip i-floating-penalty
-  i-holding-inserts
+  i-holding-inserts c-endv c-halign c-valign c-no-align c-omit t-aligns t-endv g-tab-skip k-every-cr
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing
