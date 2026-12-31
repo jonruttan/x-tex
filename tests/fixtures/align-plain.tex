@@ -1,0 +1,48 @@
+% tests/fixtures/align-plain.tex -- plain.tex's tables
+%
+% \settabs and \+, \oalign under letters, a ruled table, \multispan,
+% \hidewidth, \openup and \ialign.
+\input plain
+\year=2026 \month=12 \day=30 \time=0
+\hsize=4.5in \vsize=3in
+\settabs 4\columns
+\+one&two&three&four\cr
+\+&second&&fourth\cr
+\+\hfill right&\hfill centre\hfill&left\cr
+\medskip
+\settabs\+\indent&Horizontal lists\quad&\cr
+\+&Horizontal lists&Chapter 14\cr
+\+&Vertical lists&Chapter 15\cr
+\+&Math lists&Chapter 17\cr
+\smallskip
+A paragraph before a table, with \d a and \b b and \d{o}\b{m} set by {\tt\char92 oalign}.
+
+\halign to\hsize{\strut#\hfil\tabskip=1em plus 1fil&\hfil#\hfil&\hfil#\tabskip=0pt\cr
+\noalign{\hrule\smallskip}
+\bf Name&\bf Kind&\bf Size\cr
+\noalign{\smallskip\hrule\smallskip}
+cmr10&roman&10pt\cr
+cmbx10&bold&10pt\cr
+\multispan2 cmti10, a text italic\hfil&10pt\cr
+\multispan3\hfil\it all three columns\hfil\cr
+cmtt10&\hidewidth a typewriter face of fixed width\hidewidth&10pt\cr
+\noalign{\smallskip\hrule}}
+
+\bigskip
+\vbox{\offinterlineskip
+\halign{\vrule#&\strut\quad#\hfil\quad&\vrule#&\quad\hfil#\quad&\vrule#\cr
+\noalign{\hrule}
+&Item&&Price&\cr
+\noalign{\hrule}
+&Paper&&12&\cr
+&Ink&&7&\cr
+height2pt&\omit&&\omit&\cr
+\noalign{\hrule}
+&Total&&19&\cr
+\noalign{\hrule}}}
+
+\medskip
+\line{\vtop{\openup1pt\ialign{#\hfil\cr opened\cr up\cr}}\hfil
+  \vtop{\ialign{\hfil#\cr no\cr tab skip\cr}}\hfil
+  \valign{#\vfil\cr\hbox{v}\hbox{a}\cr\noalign{\enspace\vrule\enspace}\hbox{l}\cr}}
+\bye

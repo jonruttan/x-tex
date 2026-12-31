@@ -20,6 +20,9 @@
 ;   (0 WIDTH DEPTH HEIGHT SHIFT LIST SIGN ORDER RATIO)
 ;                                        a horizontal box, what is in it, and
 ;                                        how its glue is set
+;   (13 WIDTH DEPTH HEIGHT SPAN LIST STRETCH-ORDER STRETCH SHRINK-ORDER SHRINK)
+;                                        an entry or a row of an alignment,
+;                                        not yet set
 ;
 ; hpack measures a list and makes it a box (part 33), and ship-out writes a
 ; box to the DVI file as a page (part 32).
@@ -41,6 +44,8 @@
 ; What leaves a line or a box for the vertical list around it: an
 ; insertion, a mark, and the material of \vadjust.
 (def n-ins 3) (def n-mark 4) (def n-adjust 5)
+; A box whose size waits for the alignment it is in (tex.web 159).
+(def n-unset 13)
 
 ; A rule's dimension left to run: it takes the size of the box the rule
 ; is in (tex.web 138).
@@ -174,7 +179,7 @@
     (vset! (spec-shrink-order g) (%wrap (int+ (vref (spec-shrink-order g) shrink) (spec-shrink g))) shrink)))
 
 ; How far box or rule N is shifted: a rule is not.
-(def %shift (fn (_ n) (if (int= (node-kind n) n-rule) 0 (box-shift n))))
+(def %shift (fn (_ n) (if (int< (node-kind n) n-rule) (box-shift n) 0)))
 
 ; The list NODES as a horizontal box: as high and as deep as the highest
 ; and the deepest of its nodes, and WIDTH wide when EXACTLY?, else WIDTH
@@ -202,7 +207,7 @@
                   ((int= kind n-glue)
                     (do (%total! (vref 1 n) stretch shrink)
                         (self (rest l) (int+ w (spec-width (vref 1 n))) (%over h n 3) (%over d n 2))))
-                  ((int< kind 3)
+                  ((if (int< kind 3) #t (int= kind n-unset))
                     ((fn (_ s)
                        (self (rest l) (int+ w (box-width n))
                              (if (int< h (int- (box-height n) s)) (int- (box-height n) s) h)
@@ -244,7 +249,7 @@
              ((fn (_ n)
                 (def kind (node-kind n))
                 (match
-                  ((int< kind 3)
+                  ((if (int< kind 3) #t (int= kind n-unset))
                     ((fn (_ across) (self (rest l) (int+ x (int+ d (box-height n))) (box-depth n) (if (int< w across) across w)))
                      (int+ (box-width n) (%shift n))))
                   ((int= kind n-glue)
@@ -262,6 +267,43 @@
     (def set (%glue-set t (int- h natural) stretch shrink nodes #f (int-par t i-vbadness)))
     (Vector of n-vlist (first (rest (rest size))) (if (int< most d) most d) h 0 nodes
             (first set) (first (rest set)) (first (rest (rest set))))))
+
+; BOX, just made of an entry of an alignment or of a row of one, as a
+; box not yet set that spans SPAN columns more than its own.  It keeps
+; how much its glue of the highest order can stretch and shrink (tex.web
+; 796).
+(def box-unset
+  (fn (_ box span)
+    (def stretch (Vector of 0 0 0 0))
+    (def shrink (Vector of 0 0 0 0))
+    ((fn (self l)
+       (unless (null? l)
+         (do (when (int= (node-kind (first l)) n-glue) (%total! (vref 1 (first l)) stretch shrink))
+             (self (rest l)))))
+     (box-list box))
+    (Vector of n-unset (box-width box) (box-depth box) (box-height box) span (box-list box)
+            (%highest stretch) (vref (%highest stretch) stretch) (%highest shrink) (vref (%highest shrink) shrink))))
+
+; The entry U, not yet set, as a box: SIZE wide when HORIZONTAL?, its
+; glue set as if it were AS wide, and as high and as deep as ROW, the
+; row it is in; else SIZE high and as wide as ROW (tex.web 810, 811).
+(def box-set
+  (fn (_ u horizontal? size as row)
+    (def natural (if horizontal? (box-width u) (box-height u)))
+    (def set
+      (match ((int= as natural) (list 0 0 real-zero))
+             ((int< natural as)
+               (list 1 (vref 6 u) (if (int= 0 (vref 7 u)) real-zero (real-ratio (int- as natural) (vref 7 u)))))
+             (#t
+               (list 2 (vref 8 u)
+                     (match ((int= 0 (vref 9 u)) real-zero)
+                            ((if (int= 0 (vref 8 u)) (int< (vref 9 u) (int- natural as)) #f) real-one)
+                            (#t (real-ratio (int- natural as) (vref 9 u))))))))
+    (if horizontal?
+        (Vector of n-hlist size (box-depth row) (box-height row) 0 (box-list u)
+                (first set) (first (rest set)) (first (rest (rest set))))
+        (Vector of n-vlist (box-width row) (box-depth u) size 0 (box-list u)
+                (first set) (first (rest set)) (first (rest (rest set)))))))
 
 ; A \vbox made a \vtop: its height is its first node's, when that is a
 ; box or a rule, and the rest is depth (tex.web 1087).
@@ -516,4 +558,4 @@
 (provide tex/box n-hlist n-vlist n-rule n-ligature n-glue n-kern n-char node-kind char-node ligature-node
          kern-node glue-spec glue-node leader-node rule-node rule-running box-width box-depth box-height box-shift n-penalty penalty-node null-box
          box-list box-copy box-vtop! hpack vpack ship-out n-disc n-math explicit-kern-node disc-node badness
-         n-ins n-mark n-adjust ins-node mark-node adjust-node box-migrate)
+         n-ins n-mark n-adjust ins-node mark-node adjust-node box-migrate n-unset box-unset box-set)

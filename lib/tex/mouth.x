@@ -18,7 +18,8 @@
 ; file's is (0 SOURCE LINE LOC LIMIT STATE NUMBER), LINE the buffer the
 ; current line is in, LOC the next byte to read and LIMIT the last; a
 ; token list's is (1 TOKENS ARGS), read before whatever is under it, ARGS
-; a macro's arguments when the list is a macro's body; and (2 CELL) is a
+; a macro's arguments when the list is a macro's body, and 0 when it is the
+; part of a column's template that stands before an entry; and (2 CELL) is a
 ; control sequence \noexpand has marked.
 (module tex/mouth)
 
@@ -27,9 +28,9 @@
 (import x/sys/file)
 (import tex/state
   c-relax c-left-brace c-right-brace c-car-ret c-sup-mark c-ignore c-spacer c-letter
-  c-active-char c-comment c-invalid-char c-max-command c-out-param cs-token? t-force-eof
-  t-null-cs t-input t-cmd t-chr t-cs t-tok t-align t-par tx tx! cell-cmd cell-value tex-error
-  cs-cell active-cell i-end-line-char int-par cat-code)
+  c-active-char c-comment c-invalid-char c-max-command c-out-param cs-token? t-force-eof c-omit
+  t-aligns t-endv t-null-cs t-input t-cmd t-chr t-cs t-tok t-align t-par tx tx! cell-cmd
+  cell-value tex-error cs-cell active-cell i-end-line-char int-par cat-code)
 (import x/core/doors int+ int- int* int/ int% int< int= char->int str-byte-ref str-byte-sub str-byte-len str-make str->ptr ptr-set!)
 
 ; --- lines -------------------------------------------------------------------
@@ -144,6 +145,15 @@
      (tx t t-input))
     (tx! t t-input ())))
 
+; A token list has been read to its end.  After the part of a template
+; that stands before an entry the entry itself is read, and an alignment
+; tab or a \cr outside its braces ends it (tex.web 324).
+(def %end-list!
+  (fn (_ t lv)
+    (when (number? (vref %args lv))
+      (if (int< 500000 (tx t t-align)) (tx! t t-align 0)
+          (tex-error t "(interwoven alignment preambles are not allowed)")))))
+
 ; A token list that has been read to its end is dropped before another
 ; goes on the stack, so a macro whose last act is to call itself does not
 ; deepen it (tex.web 325, 390).
@@ -153,7 +163,8 @@
       (pair level
         ((fn (self l)
            (match ((null? l) l)
-                  ((if (int= (vref %kind (first l)) 1) (null? (vref %tokens (first l))) #f) (self (rest l)))
+                  ((if (int= (vref %kind (first l)) 1) (null? (vref %tokens (first l))) #f)
+                    (do (%end-list! t (first l)) (self (rest l))))
                   (#t l)))
          (tx t t-input))))))
 
@@ -163,6 +174,10 @@
 ; The body of a macro is read next, TOKENS, with the vector ARGS of its
 ; arguments, each a token list.
 (def macro-input! (fn (_ t tokens args) (%push! t (Vector of 1 tokens args))))
+
+; The part of a column's template that stands before an entry is read
+; next, TOKENS.
+(def template-input! (fn (_ t tokens) (%push! t (Vector of 1 tokens 0))))
 
 ; The control sequence CELL is read next, and as \relax when it would
 ; expand: what \noexpand leaves (tex.web 358, 369).
@@ -289,13 +304,13 @@
 
 ; The next token, unexpanded: the run's command, character, cell and
 ; token are set to it (tex.web 341-357).
-(def get-next
+(def %next
   (fn (self t)
     (def lv (first (tx t t-input)))
     (match
       ((int= (vref %kind lv) 1)
         ((fn (_ tokens)
-           (match ((null? tokens) (do (tx! t t-input (rest (tx t t-input))) (self t)))
+           (match ((null? tokens) (do (%end-list! t lv) (tx! t t-input (rest (tx t t-input))) (self t)))
                   (#t
                     ((fn (_ tok)
                        (vset! %tokens (rest tokens) lv)
@@ -354,18 +369,42 @@
          ((fn (_ loc) (vset! %loc (int+ loc 1) lv) (%byte (vref %line lv) loc))
           (vref %loc lv)))))))
 
+; An entry of an alignment has ended at the alignment tab or \cr last
+; read: the rest of its column's template is read next, or nothing but
+; the template's end when the entry began with \omit, and the column
+; keeps what ended the entry (tex.web 789).
+(def %end-entry!
+  (fn (_ t)
+    ((fn (_ column)
+       (when (null? column) (tex-error t "(interwoven alignment preambles are not allowed)"))
+       ((fn (_ began)
+          (vset! 2 (tx t t-chr) column)
+          (%push! t (Vector of 1 (if (int= began c-omit) (list (tx t t-endv)) (vref 1 column)) ()))
+          (tx! t t-align 1000000))
+        (vref 2 column)))
+     (if (null? (tx t t-aligns)) () (vref 0 (first (tx t t-aligns)))))))
+
+; The next token, unexpanded.  An alignment tab or a \cr that no brace
+; of its entry encloses is not that token: it ends the entry (tex.web
+; 342).
+(def get-next
+  (fn (self t)
+    (%next t)
+    (when (if (int= 0 (tx t t-align)) (if (int< 3 (tx t t-cmd)) (int< (tx t t-cmd) 6) #f) #f)
+      (do (%end-entry! t) (self t)))))
+
 ; The token TOK is read next, and the token last read is read again next
 ; (tex.web 325).
 (def back-token!
   (fn (_ t tok)
+    (back-list! t (list tok))
     (unless (cs-token? tok)
       ((fn (_ cmd)
          (match ((int= cmd c-left-brace) (tx! t t-align (int- (tx t t-align) 1)))
                 ((int= cmd c-right-brace) (tx! t t-align (int+ (tx t t-align) 1)))
                 (#t ())))
-       (int/ tok 256)))
-    (back-list! t (list tok))))
+       (int/ tok 256)))))
 (def back-input! (fn (_ t) (back-token! t (tx t t-tok))))
 
 (provide tex/mouth line-source string-source input-file! back-list! macro-input! noexpand-input! back-token!
-         back-input! line-number get-next input-close!)
+         back-input! line-number get-next input-close! template-input!)

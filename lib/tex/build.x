@@ -24,15 +24,16 @@
 
 (import tex/vec vref vset!)
 (import x/type/dict)
-(import tex/arith xn-over-d nx-plus-y x-over-n scaled-string)
+(import tex/arith xn-over-d nx-plus-y x-over-n scaled-string real-times-round)
 (import tex/state
-  c-relax c-left-brace c-right-brace c-spacer c-letter c-other-char c-par-end c-stop c-char-num
-  c-make-box c-leader-ship c-ex-space c-char-given c-max-non-prefixed c-assign-int c-def-code
-  c-set-font c-def-font c-begin-group c-end-group c-end-cs-name c-register c-advance c-multiply
-  c-divide c-prefix c-let c-shorthand-def c-def c-expand-after c-no-expand c-if-test c-fi-or-else
-  c-cs-name c-convert c-the c-call t-expand t-frozen-relax tick! tok=? i-global-defs c-hskip
-  c-kern c-assign-dimen c-assign-glue t-dimens g-space-skip g-xspace-skip dimen-par glue-par
-  registers spec-make spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order
+  c-relax c-left-brace c-right-brace c-tab-mark c-car-ret c-mac-param c-spacer c-letter
+  c-other-char c-par-end c-stop c-char-num c-make-box c-leader-ship c-ex-space c-char-given
+  c-max-non-prefixed c-assign-int c-def-code c-set-font c-def-font c-max-command c-begin-group
+  c-end-group c-end-cs-name c-register c-advance c-multiply c-divide c-prefix c-let
+  c-shorthand-def c-def c-expand-after c-no-expand c-if-test c-fi-or-else c-cs-name c-convert
+  c-the c-call t-expand t-frozen-relax tick! tok=? i-global-defs c-hskip c-kern c-assign-dimen
+  c-assign-glue t-dimens t-glues g-space-skip g-xspace-skip dimen-par glue-par registers
+  spec-make spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order spec-zero
   c-input c-toks-register c-assign-toks k-output k-every-hbox toks-cell c-hmove c-vmove c-un-hbox
   c-un-vbox c-vskip c-vrule c-hrule c-set-aux c-set-box-dimen c-set-box t-boxes d-line-skip-limit
   d-box-max-depth g-line-skip g-baseline-skip k-every-vbox c-remove-item c-ignore-spaces
@@ -43,12 +44,13 @@
   group-after! c-discretionary c-set-prev-graf c-set-shape t-par-shape i-widow-penalty
   i-looseness i-left-hyphen-min i-right-hyphen-min d-hsize d-hang-indent g-par-skip k-every-par
   c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page c-top-bot-mark
-  d-split-max-depth g-split-top-skip i-floating-penalty t-ints t-null-cs t-fonts t-font-count
-  t-cur-font t-cmd t-chr t-cs t-tok t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx!
+  d-split-max-depth g-split-top-skip i-floating-penalty c-endv c-halign c-valign c-no-align
+  c-omit t-aligns t-endv g-tab-skip k-every-cr t-ints t-null-cs t-fonts t-font-count t-cur-font
+  t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx!
   cell-make cell-cmd cell-value cell-name cell-code tex-error tex-missing group-begin! group-code
   group-end! define! define-global! cs-cell active-cell primitive! i-mag i-max-dead-cycles
   i-hang-after int-par sf-code tex-make)
-(import tex/mouth get-next back-input! back-token! back-list!)
+(import tex/mouth get-next back-input! back-token! back-list! template-input!)
 (import x/codec/bytes)
 (import tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
         scan-four-bit-int scan-fifteen-bit-int scan-font-ident scan-font-dimen font-param
@@ -59,7 +61,7 @@
 (import tex/box n-hlist n-vlist n-char n-ligature n-glue n-kern n-penalty node-kind char-node ligature-node kern-node
         glue-spec glue-node rule-node rule-running penalty-node null-box
         box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node
-        ins-node mark-node adjust-node box-migrate leader-node)
+        ins-node mark-node adjust-node box-migrate leader-node n-rule n-unset box-width box-unset box-set)
 (import tex/par line-break)
 (import tex/hyph hyph-ready? hyph-language hyph-pattern! hyph-exception!)
 (import tex/page page-make page-build! page-output-active! page-dead-cycles page-dead-cycles!
@@ -602,8 +604,388 @@
                          (node-kind (first l)))))
                   nodes 0)))
               (%unsave! t) (List reverse (vref 1 (%frame t)))))
+           ; A brace cannot end an entry of an alignment, and the one that
+           ; ends \noalign's material is followed by what follows a row
+           ; (tex.web 1132, 1133).
+           ((int= code %align-group) (tex-error t "Missing \\cr inserted"))
+           ((int= code %no-align-group) (do (%end-graf! t) (%unsave! t) (%align-peek! t)))
            ((int= code %semi-simple-group) (tex-error t "Extra }, or forgotten \\endgroup"))
            (#t (tex-missing t "every kind of group")))))
+
+; --- alignments --------------------------------------------------------------
+
+; \halign and \valign set entries in columns as wide as their widest
+; (tex.web part 37).  An alignment being built is a vector
+; (COLUMN GLUE COLUMNS SPAN LOOP MOVED BRACES SPEC): the column of the entry
+; being read; the \tabskip glue before the first column; the first column;
+; the column where the entry's span began; the column whose template the
+; next new column copies, when the preamble repeats; what the row's
+; entries have for the vertical list around them, most recent first; the
+; reader's count of braces as it was outside; and how wide the alignment
+; is to be, as a box's size is said.
+;
+; A column is (U V ENDED WIDTH SPANS GLUE NEXT): the templates that stand
+; before and after an entry; the command the entry began with, and once
+; it has ended the number of what ended it, an alignment tab's character,
+; 256 for \span, 257 for \cr and 258 for \crcr; the width of its widest
+; entry, nil until it has one; ((N . WIDTH) ...), the widest entry that
+; begins here and spans N columns more; the \tabskip glue after it; and
+; the column after it.
+(def %align-group 6)
+(def %no-align-group 7)
+(def %span-code 256)
+(def %cr-code 257)
+(def %cr-cr-code 258)
+
+(def %alignment (fn (_ t) (first (tx t t-aligns))))
+(def %interwoven (fn (_ t) (tex-error t "(interwoven alignment preambles are not allowed)")))
+
+; Whether the token last read is an alignment tab or a \cr.
+(def %tab-or-cr? (fn (_ t) (if (int< 3 (tx t t-cmd)) (int< (tx t t-cmd) 6) #f)))
+
+; The next token of a preamble: the token after \span is expanded first,
+; and \tabskip is set as it is met (tex.web 782).
+(def %preamble-token
+  (fn (self t)
+    (get-next t)
+    ((fn (span)
+       (when (if (int= (tx t t-cmd) c-tab-mark) (int= (tx t t-chr) %span-code) #f)
+         (do (get-next t)
+             (when (int< c-max-command (tx t t-cmd)) (do ((tx t t-expand) t) (get-next t)))
+             (span)))))
+    (when (int= (tx t t-cmd) c-endv) (%interwoven t))
+    (when (if (int= (tx t t-cmd) c-assign-glue) (obj-same? (tx t t-chr) (vref g-tab-skip (tx t t-glues))) #f)
+      ((fn (_ cell)
+         (scan-optional-equals t)
+         ((fn (_ g) (if (int< 0 (int-par t i-global-defs)) (define-global! t cell 0 g) (define! t cell 0 g)))
+          (scan-glue t 2))
+         (self t))
+       (tx t t-chr)))))
+
+; The template that stands before an entry, to the # where the entry
+; goes.  An alignment tab before anything else says the preamble repeats
+; from here (tex.web 783).
+(def %scan-u
+  (fn (_ t a)
+    ((fn (self acc)
+       (%preamble-token t)
+       (match ((int= (tx t t-cmd) c-mac-param) (List reverse acc))
+              ((if (%tab-or-cr? t) (int= (tx t t-align) -1000000) #f)
+                (if (if (null? acc) (if (null? (vref 4 a)) (int= (tx t t-cmd) c-tab-mark) #f) #f)
+                    (do (vset! 4 0 a) (self acc))
+                    (tex-error t "Missing # inserted in alignment preamble")))
+              ((if (int= (tx t t-cmd) c-spacer) (null? acc) #f) (self acc))
+              (#t (self (pair (tx t t-tok) acc)))))
+     ())))
+
+; And the template that stands after it, to the alignment tab or \cr
+; that ends the column's (tex.web 784).
+(def %scan-v
+  (fn (_ t)
+    ((fn (self acc)
+       (%preamble-token t)
+       (match ((if (%tab-or-cr? t) (int= (tx t t-align) -1000000) #f) (List reverse (pair (tx t t-endv) acc)))
+              ((int= (tx t t-cmd) c-mac-param) (tex-error t "Only one # is allowed per tab"))
+              (#t (self (pair (tx t t-tok) acc)))))
+     ())))
+
+; \everycr is read next.
+(def %every-cr!
+  (fn (_ t) ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-cr)))))
+
+; An alignment begins: a list for its rows, in the mode of the list it
+; is in, its size, and its preamble, a template and \tabskip glue a
+; column (tex.web 774-777).
+(def %init-align!
+  (fn (_ t)
+    (def outer (%frame t))
+    (def a (Vector of () () () () () () (tx t t-align) ()))
+    (tx! t t-aligns (pair a (tx t t-aligns)))
+    (tx! t t-align -1000000)
+    (tx! t t-nest
+      (pair (Vector of ((fn (_ m) (if (int< 0 m) (int- 0 m) m)) (vref 0 outer)) () (vref 2 outer) 0) (tx t t-nest)))
+    (vset! 7
+      (match ((scan-keyword t "to") (pair #t (scan-normal-dimen t)))
+             ((scan-keyword t "spread") (pair #f (scan-normal-dimen t)))
+             (#t (pair #f 0)))
+      a)
+    (group-begin! t %align-group ())
+    (scan-left-brace t)
+    (tx! t t-align -1000000)
+    ((fn (self last)
+       (if (null? last) (vset! 1 (glue-par t g-tab-skip) a) (vset! 5 (glue-par t g-tab-skip) last))
+       (unless (int= (tx t t-cmd) c-car-ret)
+         ((fn (_ column)
+            (if (null? last) (vset! 2 column a) (vset! 6 column last))
+            (when (number? (vref 4 a)) (vset! 4 column a))
+            (vset! 1 (%scan-v t) column)
+            (self column))
+          (Vector of (%scan-u t a) () 0 () () () ()))))
+     ())
+    (group-begin! t %align-group ())
+    (%every-cr! t)
+    (%align-peek! t)))
+
+; What follows a row: \noalign and its material, the brace that ends the
+; alignment, or a row's first entry (tex.web 785).
+(def %align-peek!
+  (fn (self t)
+    (tx! t t-align 1000000)
+    (get-non-blank t)
+    ((fn (_ cmd)
+       (match ((int= cmd c-no-align)
+                (do (scan-left-brace t)
+                    (group-begin! t %no-align-group ())
+                    (when (int= (%mode t) (int- 0 %vmode)) (%normal-paragraph! t))))
+              ((int= cmd c-right-brace) (%fin-align! t))
+              ((if (int= cmd c-car-ret) (int= (tx t t-chr) %cr-cr-code) #f) (self t))
+              (#t (do (%init-row! t) (%init-col! t)))))
+     (tx t t-cmd))))
+
+; An entry begins, or more of one when a \span joined it to the last: a
+; list of its own, and COLUMN where its span begins (tex.web 787).
+(def %init-span!
+  (fn (_ t column)
+    (if (int= (%mode t) (int- 0 %hmode))
+        (tx! t t-nest (pair (Vector of (int- 0 %hmode) () 1000 0) (tx t t-nest)))
+        (do (tx! t t-nest (pair (Vector of (int- 0 %vmode) () %ignore-depth 0) (tx t t-nest)))
+            (%normal-paragraph! t)))
+    (vset! 3 column (%alignment t))))
+
+; A row begins: a list across the alignment's, the first \tabskip glue
+; on it (tex.web 786).
+(def %init-row!
+  (fn (_ t)
+    (def a (%alignment t))
+    (tx! t t-nest
+      (pair (Vector of (if (int= (%mode t) (int- 0 %vmode)) (int- 0 %hmode) (int- 0 %vmode))
+                       (list (glue-node (vref 1 a))) 0 0)
+            (tx t t-nest)))
+    (vset! 0 (vref 2 a) a)
+    (vset! 5 () a)
+    (%init-span! t (vref 2 a))))
+
+; The token last read begins an entry in the column: \omit leaves the
+; template out, and anything else is read again after the template's
+; first part (tex.web 788).
+(def %init-col!
+  (fn (_ t)
+    (def column (vref 0 (%alignment t)))
+    (vset! 2 (tx t t-cmd) column)
+    (if (int= (tx t t-cmd) c-omit) (tx! t t-align 0)
+        (do (back-input! t) (template-input! t (vref 0 column))))))
+
+; Column COLUMN has an entry WIDTH wide that spans N columns more.
+(def %span-width!
+  (fn (_ column n width)
+    ((fn (_ got)
+       (if (null? got) (vset! 4 (pair (pair n width) (vref 4 column)) column)
+           (when (int< (rest got) width) (%set-rest! got width))))
+     ((fn (self l) (match ((null? l) ()) ((int= (first (first l)) n) (first l)) (#t (self (rest l))))) (vref 4 column)))))
+
+; The entry that ended at column Q is a box not yet set, on the row's
+; list, and its width is kept: by its own column, or by the column its
+; span began at when it spans more than one (tex.web 796-798).  What an
+; entry of an \halign has for the vertical list around it waits for the
+; row's end.
+(def %package-entry!
+  (fn (_ t a q)
+    (def horizontal? (int= (%mode t) (int- 0 %hmode)))
+    (def nodes (List reverse (vref 1 (%frame t))))
+    (def u
+      (if horizontal?
+          ((fn (_ got) (vset! 5 (List append (List reverse (rest got)) (vref 5 a)) a) (hpack t (first got) 0 #f))
+           (box-migrate nodes))
+          (vpack t nodes 0 #f 0)))
+    (def w (if horizontal? (box-width u) (box-height u)))
+    (def n ((fn (self c k) (if (obj-same? c q) k (self (vref 6 c) (int+ k 1)))) (vref 3 a) 0))
+    (if (int= n 0) (when (if (null? (vref 3 q)) #t (int< (vref 3 q) w)) (vset! 3 w q))
+        (%span-width! (vref 3 a) n w))
+    (tx! t t-nest (rest (tx t t-nest)))
+    (%append! t (box-unset u n))))
+
+; A column's template has been read to its end: its entry is done, unless
+; a \span ended it, and the next begins.  #t when the row is done too
+; (tex.web 791).  A row with more entries than the preamble has columns
+; gets new columns from where the preamble repeats.
+(def %fin-col!
+  (fn (_ t)
+    (def a (%alignment t))
+    (def q (vref 0 a))
+    (when (int< (tx t t-align) 500000) (%interwoven t))
+    (when (if (null? (vref 6 q)) (int< (vref 2 q) %cr-code) #f)
+      ((fn (_ from)
+         (when (null? from) (tex-error t "Extra alignment tab has been changed to \\cr"))
+         (vset! 6 (Vector of (vref 0 from) (vref 1 from) 0 () () (vref 5 from) ()) q)
+         (vset! 4 (vref 6 from) a))
+       (vref 4 a)))
+    (def p (vref 6 q))
+    (def row-ended?
+      (if (int= (vref 2 q) %span-code) #f
+          (do (%unsave! t)
+              (group-begin! t %align-group ())
+              (%package-entry! t a q)
+              (%append! t (glue-node (vref 5 q)))
+              (if (int< %span-code (vref 2 q)) #t (do (%init-span! t p) #f)))))
+    (if row-ended? #t
+        (do (tx! t t-align 1000000)
+            (get-non-blank t)
+            (vset! 0 p a)
+            (%init-col! t)
+            #f))))
+
+; A row is done: a box not yet set on the alignment's list, and after a
+; row of an \halign what its entries had for that list (tex.web 799).
+(def %fin-row!
+  (fn (_ t)
+    (def a (%alignment t))
+    (def nodes (List reverse (vref 1 (%frame t))))
+    (def horizontal? (int= (%mode t) (int- 0 %hmode)))
+    (tx! t t-nest (rest (tx t t-nest)))
+    (if horizontal?
+        (do (%append-to-vlist! t (box-unset (hpack t nodes 0 #f) 0))
+            ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l))))) (List reverse (vref 5 a))))
+        (do (%append! t (box-unset (vpack t nodes 0 #f 1073741823) 0))
+            (%space-factor! t 1000)))
+    (%every-cr! t)
+    (%align-peek! t)))
+
+; An empty vertical box HEIGHT high.
+(def %null-vbox (fn (_ height) ((fn (_ b) (vset! 0 n-vlist b) (vset! 3 height b) b) (null-box 0))))
+
+; The columns' widths are settled, first to last: a column no entry of
+; its own ended in is no width and has no glue after it, and an entry
+; that spans columns is passed on, less this column and its glue, to the
+; next, which is as wide as what is left when the span ends there
+; (tex.web 801-803).
+(def %column-widths!
+  (fn (_ a)
+    ((fn (self q)
+       (unless (null? q)
+         (do (when (null? (vref 3 q)) (do (vset! 3 0 q) (vset! 5 spec-zero q)))
+             ((fn (_ p used)
+                ((fn (each l)
+                   (unless (null? l)
+                     ((fn (_ n w)
+                        (if (int= n 1) (when (if (null? (vref 3 p)) #t (int< (vref 3 p) w)) (vset! 3 w p))
+                            (%span-width! p (int- n 1) w))
+                        (each (rest l)))
+                      (first (first l)) (int- (rest (first l)) used))))
+                 (vref 4 q))
+                (self p))
+              (vref 6 q) (int+ (vref 3 q) (spec-width (vref 5 q)))))))
+     (vref 2 a))))
+
+; The row ROW, not yet set, as a box: P is the columns and their glue
+; packed to the alignment's size, whose glue the row's is set as.  An
+; entry is as wide as its column and has the row's height and depth, and
+; one that spans columns has its glue set as if it were as wide as them
+; all and their glue, with empty boxes after it for the columns it runs
+; over (tex.web 807-811).
+(def %set-row
+  (fn (_ t a p row horizontal?)
+    (def sign (vref 6 p))
+    (def order (vref 7 p))
+    (def ratio (vref 8 p))
+    ; What glue G between columns takes up as P sets it.
+    (def taken
+      (fn (_ g)
+        (match ((if (int= sign 1) (int= (spec-stretch-order g) order) #f)
+                 (int+ (spec-width g) (real-times-round ratio (spec-stretch g))))
+               ((if (int= sign 2) (int= (spec-shrink-order g) order) #f)
+                 (int- (spec-width g) (real-times-round ratio (spec-shrink g))))
+               (#t (spec-width g)))))
+    (def nodes
+      ((fn (self l column)
+         (match
+           ((null? l) ())
+           ((int= (node-kind (first l)) n-unset)
+             ; N columns more are spanned: S is the last passed, AS the
+             ; width so far, and AFTER the glue and boxes that follow the
+             ; entry, most recent first.
+             ((fn (over n s as after)
+                (match
+                  ((int< 0 n)
+                    ((fn (_ g next)
+                       (over (int- n 1) next (int+ as (int+ (taken g) (vref 3 next)))
+                             (pair (if horizontal? (null-box (vref 3 next)) (%null-vbox (vref 3 next)))
+                                   (pair (glue-node g) after))))
+                     (vref 5 s) (vref 6 s)))
+                  (#t
+                    (pair (box-set (first l) horizontal? (vref 3 column) as row)
+                          (List append (List reverse after) (self (rest l) (vref 6 s)))))))
+              (vref 4 (first l)) column (vref 3 column) ()))
+           (#t (pair (first l) (self (rest l) column)))))
+       (box-list row) (vref 2 a)))
+    (if horizontal?
+        (Vector of n-hlist (box-width p) (box-depth row) (box-height row) 0 nodes sign order ratio)
+        (Vector of n-vlist (box-width row) (box-depth row) (box-height p) 0 nodes sign order ratio))))
+
+; The alignment ends: its columns' widths are settled, the columns and
+; the glue between them are packed to the size it was given, every row
+; is set as that box is, and its list joins the list it is in.  A rule
+; between rows runs the size of the alignment (tex.web 800-812).
+(def %fin-align!
+  (fn (_ t)
+    (def a (%alignment t))
+    (%unsave! t)
+    (%unsave! t)
+    (def horizontal? (int= (%mode t) (int- 0 %vmode)))
+    (%column-widths! a)
+    (def p
+      ((fn (_ nodes)
+         (if horizontal? (hpack t nodes (rest (vref 7 a)) (first (vref 7 a)))
+             (vpack t nodes (rest (vref 7 a)) (first (vref 7 a)) 1073741823)))
+       (pair (glue-node (vref 1 a))
+             ((fn (self q)
+                (if (null? q) ()
+                    (pair (if horizontal? (null-box (vref 3 q)) (%null-vbox (vref 3 q)))
+                          (pair (glue-node (vref 5 q)) (self (vref 6 q))))))
+              (vref 2 a)))))
+    (def run (fn (_ x of) (if (int= x rule-running) of x)))
+    (def nodes
+      (List map
+        (fn (_ n)
+          (match ((int= (node-kind n) n-unset) (%set-row t a p n horizontal?))
+                 ((int= (node-kind n) n-rule)
+                   (rule-node (run (box-width n) (box-width p)) (run (box-depth n) (box-depth p))
+                              (run (box-height n) (box-height p))))
+                 (#t n)))
+        (vref 1 (%frame t))))
+    (def aux (vref 2 (%frame t)))
+    (tx! t t-aligns (rest (tx t t-aligns)))
+    (tx! t t-align (vref 6 a))
+    (tx! t t-nest (rest (tx t t-nest)))
+    ((fn (_ f)
+       (vset! 2 aux f)
+       (vset! 1 (List append nodes (vref 1 f)) f))
+     (%frame t))
+    (when (int= (%mode t) %vmode) (%build-page! t))))
+
+; An alignment tab or a \cr where none ends an entry (tex.web 1127-1128).
+(def %align-error!
+  (fn (_ t)
+    ((fn (_ braces)
+       (match ((int< 2 (if (int< braces 0) (int- 0 braces) braces))
+                (tex-error t
+                  (Str8 append "Misplaced "
+                    (match ((int= (tx t t-cmd) c-car-ret) (if (int= (tx t t-chr) %cr-code) "\\cr" "\\crcr"))
+                           ((int= (tx t t-chr) %span-code) "\\span")
+                           (#t (Str8 append "alignment tab character " (tokens-string t (list (tx t t-tok)))))))))
+              ((int< braces 0) (tex-error t "Missing { inserted"))
+              (#t (tex-error t "Missing } inserted"))))
+     (tx t t-align))))
+
+; A column's template has ended: so has its entry, when the entry's own
+; groups have all ended (tex.web 1131).
+(def %endv!
+  (fn (_ t)
+    ((fn (_ code)
+       (match ((if (null? code) #f (int= code %align-group))
+                (do (%end-graf! t) (when (%fin-col! t) (%fin-row! t))))
+              ((if (null? code) #f (int= code %semi-simple-group)) (tex-error t "Missing \\endgroup inserted"))
+              (#t (tex-error t "Missing } inserted"))))
+     (group-code t))))
 
 ; --- what a run says, and the words it is given --------------------------------
 
@@ -1209,6 +1591,12 @@
                          (%build-page! t))))
                ((int= (%mode t) (int- 0 %vmode)) (%cant t "end"))
                (#t (%head-for-vmode! t))))
+      ((int= cmd c-halign) (if (%vertical? t) (%init-align! t) (%head-for-vmode! t)))
+      ((int= cmd c-valign) (if (%horizontal? t) (%init-align! t) (%back-to-new-graf! t)))
+      ((int= cmd c-endv) (%endv! t))
+      ((if (int= cmd c-tab-mark) #t (int= cmd c-car-ret)) (%align-error! t))
+      ((int= cmd c-no-align) (tex-error t "Misplaced \\noalign"))
+      ((int= cmd c-omit) (tex-error t "Misplaced \\omit"))
       ((int= cmd c-make-box) (%begin-box! t 0))
       ((int= cmd c-leader-ship)
         (%scan-box! t (if (int= (tx t t-chr) 99) %to-page (int+ %leaders (int- (tx t t-chr) 100)))))
@@ -1334,6 +1722,13 @@
     (primitive! t "botmark" c-top-bot-mark 2)
     (primitive! t "splitfirstmark" c-top-bot-mark 3)
     (primitive! t "splitbotmark" c-top-bot-mark 4)
+    (primitive! t "halign" c-halign 0)
+    (primitive! t "valign" c-valign 0)
+    (primitive! t "noalign" c-no-align 0)
+    (primitive! t "omit" c-omit 0)
+    (primitive! t "span" c-tab-mark %span-code)
+    (primitive! t "cr" c-car-ret %cr-code)
+    (primitive! t "crcr" c-car-ret %cr-cr-code)
     (primitive! t "insert" c-insert 0)
     (primitive! t "vadjust" c-vadjust 0)
     (all! c-start-par 0 (list "noindent" "indent"))
