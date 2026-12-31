@@ -47,12 +47,14 @@
   c-vadjust t-page c-top-bot-mark d-split-max-depth g-split-top-skip i-floating-penalty c-endv
   c-halign c-valign c-no-align c-omit t-aligns t-endv g-tab-skip k-every-cr c-delim-num
   c-math-char-num c-mskip c-mkern c-math-accent c-eq-no c-left-right c-math-comp c-limit-switch
-  c-above c-math-style c-math-choice c-non-script c-vcenter c-radical i-fam d-math-surround
-  k-every-math t-ints t-null-cs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-align
-  t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx! cell-make cell-cmd cell-value
-  cell-name cell-code tex-error tex-missing group-begin! group-code group-end! define!
-  define-global! cs-cell active-cell primitive! i-mag i-max-dead-cycles i-hang-after int-par
-  sf-code tex-make)
+  c-above c-math-style c-math-choice c-non-script c-vcenter c-radical i-display-widow-penalty
+  i-pre-display-penalty i-post-display-penalty i-fam d-math-surround d-pre-display-size
+  d-display-width d-display-indent g-above-display-skip g-below-display-skip
+  g-above-display-short-skip g-below-display-short-skip k-every-math k-every-display t-ints
+  t-null-cs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-align t-nest t-dvi
+  t-find-font t-font-glue t-par t-done tx tx! cell-make cell-cmd cell-value cell-name cell-code
+  tex-error tex-missing group-begin! group-code group-end! define! define-global! cs-cell
+  active-cell primitive! i-mag i-max-dead-cycles i-hang-after int-par sf-code tex-make)
 (import tex/mouth get-next back-input! back-token! back-list! template-input!)
 (import x/codec/bytes)
 (import tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
@@ -60,12 +62,13 @@
         scan-int scan-char-num scan-eight-bit-int scan-file-name scan-normal-dimen scan-glue scan-dimen
         font-param-count)
 (import tex/expand tex-expand scan-toks cs-string tokens-string)
-(import tex/tfm tfm-load tfm-name tfm-design-size tfm-size tfm-char? tfm-italic tfm-lig-kern)
+(import tex/tfm tfm-load tfm-name tfm-design-size tfm-size tfm-char? tfm-italic tfm-lig-kern tfm-width)
 (import tex/dvi dvi-make dvi-finish!)
 (import tex/box n-hlist n-vlist n-char n-ligature n-glue n-kern n-penalty node-kind char-node ligature-node kern-node
         glue-spec glue-node rule-node rule-running penalty-node null-box
         box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node
-        ins-node mark-node adjust-node box-migrate leader-node n-rule n-unset box-width box-unset box-set math-node)
+        ins-node mark-node adjust-node box-migrate leader-node n-rule n-unset box-width box-unset box-set math-node
+        n-math)
 (import tex/par line-break)
 (import tex/math math-to-hlist noad-make field-make field-copy! fraction-make style-node choice-node null-delimiter
         math-default mu-glue cond-math-glue n-ord n-op n-inner n-radical n-under n-over n-accent n-vcenter n-left
@@ -444,6 +447,14 @@
 
 ; --- paragraphs --------------------------------------------------------------
 
+; The frame of a paragraph's horizontal list, NODES in it: the space
+; factor 1000, and what its words are hyphenated by (tex.web 1091).
+(def %hmode-frame
+  (fn (_ t nodes)
+    (Vector of %hmode nodes 1000
+            ((fn (_ least) (list (hyph-language t) (least i-left-hyphen-min) (least i-right-hyphen-min)))
+             (fn (_ i) ((fn (_ n) (match ((int< n 1) 1) ((int< 63 n) 63) (#t n))) (int-par t i)))))))
+
 ; A paragraph begins in the vertical list being built, after \parskip
 ; when the list is the page's or has anything in it: a horizontal list, begun with an empty
 ; box \parindent wide when INDENT?, and \everypar read first (tex.web
@@ -455,9 +466,7 @@
     (vset! 3 0 f)
     (when (if (int= (vref 0 f) %vmode) #t (not (null? (vref 1 f)))) (%append! t (glue-node (glue-par t g-par-skip))))
     (tx! t t-nest
-      (pair (Vector of %hmode (if indent? (list (null-box (dimen-par t d-par-indent))) ()) 1000
-                       ((fn (_ least) (list (hyph-language t) (least i-left-hyphen-min) (least i-right-hyphen-min)))
-                        (fn (_ i) ((fn (_ n) (match ((int< n 1) 1) ((int< 63 n) 63) (#t n))) (int-par t i)))))
+      (pair (%hmode-frame t (if indent? (list (null-box (dimen-par t d-par-indent))) ()))
             (tx t t-nest)))
     ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-par)))
     (when (null? (rest (rest (tx t t-nest)))) (%build-page! t))))
@@ -466,26 +475,36 @@
 ; begins, and the token is read again in it (tex.web 1090).
 (def %back-to-new-graf! (fn (_ t) (back-input! t) (%new-graf! t #t)))
 
-; The paragraph being built ends and is broken into lines, which join the
-; vertical list it is in, a penalty after each where one is called for
-; (tex.web 1096).  A paragraph with nothing in it leaves nothing.
+; The paragraph being built is broken into lines, which join the vertical
+; list it is in, a penalty after each where one is called for; WIDOW is
+; the penalty before the last.  The answer is the last line's box, nil
+; for a paragraph with nothing in it, which leaves nothing (tex.web
+; 1096).
+(def %break-graf!
+  (fn (_ t widow)
+    (def last (Vector of ()))
+    ((fn (_ recent hyph)
+       (tx! t t-nest (rest (tx t t-nest)))
+       (unless (null? recent)
+         ((fn (_ f)
+            (vset! 3
+              (line-break t recent widow (vref 3 f) hyph
+                (fn (_ box moved penalty)
+                  (vset! 0 box last)
+                  (%append-to-vlist! t box)
+                  ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l))))) moved)
+                  (unless (int= penalty 0) (%append! t (penalty-node penalty)))))
+              f))
+          (%frame t))))
+     (vref 1 (%frame t)) (vref 3 (%frame t)))
+    (vref 0 last)))
+
+; \par ends the paragraph being built (tex.web 1096).
 (def %end-graf!
   (fn (_ t)
     (when (int= (%mode t) %hmode)
-      ((fn (_ recent hyph)
-         (tx! t t-nest (rest (tx t t-nest)))
-         (unless (null? recent)
-           ((fn (_ f)
-              (vset! 3
-                (line-break t recent (int-par t i-widow-penalty) (vref 3 f) hyph
-                  (fn (_ box moved penalty)
-                    (%append-to-vlist! t box)
-                    ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l))))) moved)
-                    (unless (int= penalty 0) (%append! t (penalty-node penalty)))))
-                f))
-            (%frame t)))
-         (%normal-paragraph! t))
-       (vref 1 (%frame t)) (vref 3 (%frame t))))))
+      (do (%break-graf! t (int-par t i-widow-penalty))
+          (%normal-paragraph! t)))))
 
 ; What belongs in a vertical list was met in a paragraph: \par is read
 ; first, and then the token again (tex.web 1094).
@@ -701,13 +720,79 @@
     (tx! t t-nest (pair (Vector of (int- 0 %mmode) () () 0) (tx t t-nest)))
     (group-begin! t code words)))
 
+(def %max-dimen 1073741823)
+(def %half (fn (_ x) (if (int= 0 (int% x 2)) (int/ x 2) (int/ (int+ x 1) 2))))
+
+; $$ in a paragraph begins a display.  The paragraph so far is broken
+; into lines, and three things are told to the display: \predisplaysize,
+; how far the last of those lines reaches, or as far as can be when its
+; glue stretches or shrinks, and less than nothing when there is no
+; line; and \displaywidth and \displayindent, the size and the place of
+; the line the display takes, the third after that one (tex.web
+; 1145-1149).
+(def %init-display!
+  (fn (_ t)
+    (def just
+      (if (null? (vref 1 (%frame t))) (do (tx! t t-nest (rest (tx t t-nest))) ())
+          (%break-graf! t (int-par t i-display-widow-penalty))))
+    (def reach
+      (fn (_)
+        ((fn (self l v w)
+           (if (null? l) w
+               ((fn (_ p kind)
+                  ; A node that is seen, D wide, and one that is not.
+                  (def seen (fn (_ d v) (if (int< v %max-dimen) (self (rest l) (int+ v d) (int+ v d)) %max-dimen)))
+                  (def unseen (fn (_ d v) (self (rest l) (if (int< v %max-dimen) (int+ v d) v) w)))
+                  (match
+                    ((if (int= kind n-char) #t (int= kind n-ligature))
+                      (seen (tfm-width ((tx t t-fonts) get (vref 1 p)) (vref 2 p)) v))
+                    ((int< kind 3) (seen (box-width p) v))
+                    ((if (int= kind n-kern) #t (int= kind n-math)) (unseen (vref 1 p) v))
+                    ((int= kind n-glue)
+                      ((fn (_ g)
+                         ((fn (_ v) (if (int< 0 (vref 2 p)) (seen (spec-width g) v) (unseen (spec-width g) v)))
+                          (match ((if (int= (vref 6 just) 1)
+                                      (if (int= (vref 7 just) (spec-stretch-order g)) (not (int= 0 (spec-stretch g))) #f) #f)
+                                   %max-dimen)
+                                 ((if (int= (vref 6 just) 2)
+                                      (if (int= (vref 7 just) (spec-shrink-order g)) (not (int= 0 (spec-shrink g))) #f) #f)
+                                   %max-dimen)
+                                 (#t v))))
+                       (vref 1 p)))
+                    (#t (unseen 0 v))))
+                (first l) (node-kind (first l)))))
+         (box-list just) (int+ (vref 4 just) (int* 2 (font-param t (cell-value (tx t t-cur-font)) 6)))
+         (int- 0 %max-dimen))))
+    (def w (if (null? just) (int- 0 %max-dimen) (reach)))
+    (def lines (int+ 2 (vref 3 (%frame t))))
+    (def shape (cell-value (tx t t-par-shape)))
+    (def hang (dimen-par t d-hang-indent))
+    (def after (int-par t i-hang-after))
+    ; (INDENT . WIDTH)
+    (def line
+      (match
+        ((not (null? shape))
+          ((fn (self s k) (if (if (int< k 2) #t (null? (rest s))) (first s) (self (rest s) (int- k 1)))) shape lines))
+        ((if (int= hang 0) #f (if (if (int< after 0) #f (int< after lines)) #t (int< (int- lines 1) (int- 0 after))))
+          (pair (if (int< 0 hang) hang 0) (int- (dimen-par t d-hsize) (if (int< hang 0) (int- 0 hang) hang))))
+        (#t (pair 0 (dimen-par t d-hsize)))))
+    (%push-math! t %math-shift-group ())
+    (vset! 0 %mmode (%frame t))
+    (define! t (vref i-fam (tx t t-ints)) 0 -1)
+    (define! t (vref d-pre-display-size (tx t t-dimens)) 0 w)
+    (define! t (vref d-display-width (tx t t-dimens)) 0 (rest line))
+    (define! t (vref d-display-indent (tx t t-dimens)) 0 (first line))
+    ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-display)))
+    (when (null? (rest (rest (tx t t-nest)))) (%build-page! t))))
+
 ; $ in a paragraph begins a formula: \fam is -1 in it, and \everymath is
-; read first (tex.web 1138, 1139).
+; read first.  $$ in a paragraph that is broken into lines begins a
+; display (tex.web 1138, 1139).
 (def %init-math!
   (fn (_ t)
     (get-next t)
     (if (if (int= (tx t t-cmd) c-math-shift) (int< 0 (%mode t)) #f)
-        (tex-missing t "displayed math")
+        (%init-display! t)
         (do (back-input! t)
             (%push-math! t %math-shift-group ())
             (define! t (vref i-fam (tx t t-ints)) 0 -1)
@@ -866,20 +951,119 @@
     (when (lacks? 2 22) (tex-error t "Math formula deleted: Insufficient symbol fonts"))
     (when (lacks? 3 13) (tex-error t "Math formula deleted: Insufficient extension fonts"))))
 
-; $ ends the formula: its math list becomes a horizontal list in the
-; paragraph, between two nodes that carry \mathsurround, with penalties
-; where a line may break when the paragraph is one that is broken
-; (tex.web 1194, 1196).
+; A display ends with two $ (tex.web 1197).
+(def %another-dollar!
+  (fn (_ t)
+    (get-x-token t)
+    (unless (int= (tx t t-cmd) c-math-shift) (tex-error t "Display math should end with $$"))))
+
+; After a display the paragraph goes on, three lines further, with the
+; space that follows the display left out (tex.web 1200).
+(def %resume-par!
+  (fn (_ t)
+    (%unsave! t)
+    ((fn (_ f) (vset! 3 (int+ 3 (vref 3 f)) f)) (%frame t))
+    (tx! t t-nest (pair (%hmode-frame t ()) (tx t t-nest)))
+    (get-x-token t)
+    (unless (int= (tx t t-cmd) c-spacer) (back-input! t))
+    (when (null? (rest (rest (tx t t-nest)))) (%build-page! t))))
+
+; The commands that only assign are obeyed until one that does not
+; comes, which is the token then current (tex.web 1270).
+(def %do-assignments!
+  (fn (self t)
+    (get-non-blank-non-relax t)
+    (when (int< c-max-non-prefixed (tx t t-cmd)) (do (%prefixed! t) (self t)))))
+
+; The display whose math list is MLIST joins the vertical list: centred
+; in \displaywidth at \displayindent, with the equation number A, a box
+; or nil, at the right, or at the left when LEFT?.  A formula too wide
+; for the number beside it is shrunk when it can be, and else the number
+; takes a line of its own.  The glue above and below is the short kind
+; when the line before ends left of the formula (tex.web 1199-1205).
+(def %finish-display!
+  (fn (_ t mlist a left?)
+    (def migrated (box-migrate (math-to-hlist t mlist 0 #f)))
+    (def p (first migrated))
+    (def natural (hpack t p 0 #f))
+    (def z (dimen-par t d-display-width))
+    (def s (dimen-par t d-display-indent))
+    (def e0 (if (null? a) 0 (box-width a)))
+    (def q (if (null? a) 0 (int+ e0 (font-param t (cell-value (vref 2 (tx t t-fams))) 6))))
+    ; Whether the formula's glue can shrink to make it fit.
+    (def shrinks?
+      (fn (_)
+        ((fn (self l finite)
+           (match ((null? l) (not (int< z (int+ (int- (box-width natural) finite) q))))
+                  ((not (int= (node-kind (first l)) n-glue)) (self (rest l) finite))
+                  (#t ((fn (_ g)
+                         (match ((int= 0 (spec-shrink-order g)) (self (rest l) (int+ finite (spec-shrink g))))
+                                ((int= 0 (spec-shrink g)) (self (rest l) finite))
+                                (#t #t)))
+                       (vref 1 (first l))))))
+         p 0)))
+    ; (BOX . NUMBER-WIDTH)
+    (def fit
+      (match ((not (int< z (int+ (box-width natural) q))) (pair natural e0))
+             ((if (int= e0 0) #f (shrinks?)) (pair (hpack t p (int- z q) #t) e0))
+             ((int< z (box-width natural)) (pair (hpack t p z #t) 0))
+             (#t (pair natural 0))))
+    (def b (first fit))
+    (def e (rest fit))
+    (def w (box-width b))
+    (def d
+      (if (if (int< 0 e) (int< (%half (int- z w)) (int* 2 e)) #f)
+          (if (if (null? p) #f (int= (node-kind (first p)) n-glue)) 0 (%half (int- (int- z w) e)))
+          (%half (int- z w))))
+    (%append! t (penalty-node (int-par t i-pre-display-penalty)))
+    (def short? (if left? #f (int< (dimen-par t d-pre-display-size) (int+ d s))))
+    (if (if left? (int= e 0) #f)
+        (do (vset! 4 s a) (%append-to-vlist! t a) (%append! t (penalty-node 10000)))
+        (%append! t (glue-node (glue-par t (if short? g-above-display-short-skip g-above-display-skip)))))
+    (%append-to-vlist! t
+      (if (int= e 0) (do (vset! 4 (int+ s d) b) b)
+          ((fn (_ r)
+             ((fn (_ box) (vset! 4 (if left? s (int+ s d)) box) box)
+              (hpack t (if left? (list a r b) (list b r a)) 0 #f)))
+           (kern-node (int- (int- (int- z w) e) d)))))
+    (def below? (if (null? a) #f (if (int= e 0) (not left?) #f)))
+    (when below?
+      (do (%append! t (penalty-node 10000))
+          (vset! 4 (int- (int+ s z) (box-width a)) a)
+          (%append-to-vlist! t a)))
+    ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l))))) (rest migrated))
+    (%append! t (penalty-node (int-par t i-post-display-penalty)))
+    (unless below?
+      (%append! t (glue-node (glue-par t (if short? g-below-display-short-skip g-below-display-skip)))))
+    (%resume-par! t)))
+
+; $ ends the formula.  One in a paragraph becomes a horizontal list
+; there, between two nodes that carry \mathsurround, with penalties
+; where a line may break when the paragraph is one that is broken.  An
+; equation number is kept as a box for the display it is in, which ends
+; with it (tex.web 1194, 1196).
 (def %after-math!
   (fn (_ t)
     (%math-fonts! t)
+    (def m (%mode t))
     (def mlist (%fin-mlist! t ()))
-    (%append! t (math-node (dimen-par t d-math-surround) #f))
-    ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l)))))
-     (math-to-hlist t mlist 2 (int< 0 (%mode t))))
-    (%append! t (math-node (dimen-par t d-math-surround) #t))
-    (%space-factor! t 1000)
-    (%unsave! t)))
+    (match
+      ((int= (%mode t) (int- 0 m))
+        (do (%another-dollar! t)
+            ((fn (_ a)
+               ((fn (_ words)
+                  (%math-fonts! t)
+                  (%finish-display! t (%fin-mlist! t ()) a (int= 1 (first words))))
+                (%unsave! t)))
+             (hpack t (math-to-hlist t mlist 2 #f) 0 #f))))
+      ((int< m 0)
+        (do (%append! t (math-node (dimen-par t d-math-surround) #f))
+            ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l)))))
+             (math-to-hlist t mlist 2 (int< 0 (%mode t))))
+            (%append! t (math-node (dimen-par t d-math-surround) #t))
+            (%space-factor! t 1000)
+            (%unsave! t)))
+      (#t (do (%another-dollar! t) (%finish-display! t mlist () #f))))))
 
 ; A command met in math mode that math reads its own way: #t when it was
 ; obeyed here, #f when it is obeyed as in any mode (tex.web 1045, 1046,
@@ -887,6 +1071,7 @@
 (def %math-step!
   (fn (_ t cmd)
     (def dollar (fn (_) (tex-error t "Missing $ inserted")))
+    (def shift-group? (fn (_) ((fn (_ code) (if (null? code) #f (int= code %math-shift-group))) (group-code t))))
     (match
       ((if (int= cmd c-letter) #t (if (int= cmd c-other-char) #t (if (int= cmd c-char-given) #t
           (if (int= cmd c-char-num) #t (if (int= cmd c-math-char-num) #t (if (int= cmd c-math-given) #t (int= cmd c-delim-num)))))))
@@ -934,7 +1119,17 @@
       ((if (int= cmd c-sup-mark) #t (int= cmd c-sub-mark)) (do (%sub-sup! t) #t))
       ((int= cmd c-above) (do (%math-fraction! t) #t))
       ((int= cmd c-left-right) (do (%math-left-right! t) #t))
-      ((int= cmd c-eq-no) (%cant t (if (int= (tx t t-chr) 1) "leqno" "eqno")))
+      ; \eqno and \leqno in a display begin its number, a formula of its
+      ; own that the display's $$ ends (tex.web 1140-1142).
+      ((int= cmd c-eq-no)
+        (do (match ((int< (%mode t) 0) (%cant t (if (int= (tx t t-chr) 1) "leqno" "eqno")))
+                   ((shift-group?)
+                     (do (%push-math! t %math-shift-group (list (tx t t-chr)))
+                         (define! t (vref i-fam (tx t t-ints)) 0 -1)
+                         ((fn (_ every) (unless (null? every) (back-list! t every)))
+                          (cell-value (toks-cell t k-every-math)))))
+                   (#t (%off-save! t)))
+            #t))
       ((int= cmd c-start-par)
         (do (when (int= (tx t t-chr) 1)
               ((fn (_ n) (vset! 0 2 (vref 1 n)) (vset! 1 (null-box (dimen-par t d-par-indent)) (vref 1 n)) (%append! t n))
@@ -950,7 +1145,15 @@
         (do ((fn (_ up?) ((fn (_ by) (%scan-box! t (if up? (int- 0 by) by))) (scan-normal-dimen t))) (int= (tx t t-chr) 1)) #t))
       ((int= cmd c-un-hbox) (do (%unpackage! t n-hlist) #t))
       ((int= cmd c-set-aux) (%cant t (if (int= (tx t t-chr) %vmode) "prevdepth" "spacefactor")))
-      ((int= cmd c-halign) (%cant t "halign"))
+      ; An alignment may be all of a display (tex.web 1130, 774).
+      ((int= cmd c-halign)
+        (do (match ((int< (%mode t) 0) (%cant t "halign"))
+                   ((shift-group?)
+                     (do (unless (if (null? (vref 1 (%frame t))) (null? (vref 2 (%frame t))) #f)
+                           (tex-error t "Improper \\halign inside $$'s"))
+                         (%init-align! t)))
+                   (#t (%off-save! t)))
+            #t))
       ((if (int= cmd c-endv) #t (if (int= cmd c-vskip) #t (if (int= cmd c-un-vbox) #t (if (int= cmd c-valign) #t (int= cmd c-hrule)))))
         (dollar))
       ((if (not (null? (tx t t-cs))) (if (int= cmd c-par-end) #t (int= cmd c-stop)) #f) (dollar))
@@ -1047,7 +1250,12 @@
     (tx! t t-aligns (pair a (tx t t-aligns)))
     (tx! t t-align -1000000)
     (tx! t t-nest
-      (pair (Vector of ((fn (_ m) (if (int< 0 m) (int- 0 m) m)) (vref 0 outer)) () (vref 2 outer) 0) (tx t t-nest)))
+      ; An alignment in a display is a vertical list that goes on from
+      ; the one the display is in (tex.web 775).
+      (pair (if (int= (vref 0 outer) %mmode)
+                (Vector of (int- 0 %vmode) () (vref 2 (first (rest (tx t t-nest)))) 0)
+                (Vector of ((fn (_ m) (if (int< 0 m) (int- 0 m) m)) (vref 0 outer)) () (vref 2 outer) 0))
+            (tx t t-nest)))
     (vset! 7
       (match ((scan-keyword t "to") (pair #t (scan-normal-dimen t)))
              ((scan-keyword t "spread") (pair #f (scan-normal-dimen t)))
@@ -1286,25 +1494,43 @@
                     (pair (if horizontal? (null-box (vref 3 q)) (%null-vbox (vref 3 q)))
                           (pair (glue-node (vref 5 q)) (self (vref 6 q))))))
               (vref 2 a)))))
+    ; The rows of an alignment in a display are moved right by
+    ; \displayindent, a rule in a box of its own (tex.web 799, 806).
+    (def o (if (int= (vref 0 (first (rest (tx t t-nest)))) %mmode) (dimen-par t d-display-indent) 0))
+    (def shifted (fn (_ box) (vset! 4 o box) box))
     (def run (fn (_ x of) (if (int= x rule-running) of x)))
     (def nodes
       (List map
         (fn (_ n)
-          (match ((int= (node-kind n) n-unset) (%set-row t a p n horizontal?))
+          (match ((int= (node-kind n) n-unset) ((fn (_ row) (if (int= o 0) row (shifted row))) (%set-row t a p n horizontal?)))
                  ((int= (node-kind n) n-rule)
-                   (rule-node (run (box-width n) (box-width p)) (run (box-depth n) (box-depth p))
-                              (run (box-height n) (box-height p))))
+                   ((fn (_ rule) (if (int= o 0) rule (shifted (hpack t (list rule) 0 #f))))
+                    (rule-node (run (box-width n) (box-width p)) (run (box-depth n) (box-depth p))
+                               (run (box-height n) (box-height p)))))
                  (#t n)))
         (vref 1 (%frame t))))
     (def aux (vref 2 (%frame t)))
     (tx! t t-aligns (rest (tx t t-aligns)))
     (tx! t t-align (vref 6 a))
     (tx! t t-nest (rest (tx t t-nest)))
-    ((fn (_ f)
-       (vset! 2 aux f)
-       (vset! 1 (List append nodes (vref 1 f)) f))
-     (%frame t))
-    (when (int= (%mode t) %vmode) (%build-page! t))))
+    (if (int= (%mode t) %mmode)
+        ; An alignment that is a display: what assigns may follow it, and
+        ; then the $$ that ends the display (tex.web 1206).
+        (do (%do-assignments! t)
+            (if (int= (tx t t-cmd) c-math-shift) (%another-dollar! t) (tex-error t "Missing $$ inserted"))
+            (tx! t t-nest (rest (tx t t-nest)))
+            (%append! t (penalty-node (int-par t i-pre-display-penalty)))
+            (%append! t (glue-node (glue-par t g-above-display-skip)))
+            ((fn (_ f) (vset! 1 (List append nodes (vref 1 f)) f)) (%frame t))
+            (%append! t (penalty-node (int-par t i-post-display-penalty)))
+            (%append! t (glue-node (glue-par t g-below-display-skip)))
+            (vset! 2 aux (%frame t))
+            (%resume-par! t))
+        (do ((fn (_ f)
+               (vset! 2 aux f)
+               (vset! 1 (List append nodes (vref 1 f)) f))
+             (%frame t))
+            (when (int= (%mode t) %vmode) (%build-page! t))))))
 
 ; An alignment tab or a \cr where none ends an entry (tex.web 1127-1128).
 (def %align-error!

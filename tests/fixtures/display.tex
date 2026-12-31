@@ -1,0 +1,62 @@
+% tests/fixtures/display.tex -- displays, without plain TeX
+%
+% Formulas between $$ in paragraphs: after a long line and a short one,
+% with numbers at the right and at the left, too wide for the number
+% beside them and for the line, in hanging and shaped paragraphs, with
+% an alignment as the display, and with material of \vadjust.
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6 \catcode`\$=3 \catcode`\^=7 \catcode`\_=8
+\year=2026 \month=1 \day=1 \time=0
+\font\tenrm=cmr10 \font\sevenrm=cmr7 \font\fiverm=cmr5
+\font\teni=cmmi10 \font\seveni=cmmi7 \font\fivei=cmmi5
+\font\tensy=cmsy10 \font\sevensy=cmsy7 \font\fivesy=cmsy5
+\font\tenex=cmex10
+\textfont0=\tenrm \scriptfont0=\sevenrm \scriptscriptfont0=\fiverm
+\textfont1=\teni \scriptfont1=\seveni \scriptscriptfont1=\fivei
+\textfont2=\tensy \scriptfont2=\sevensy \scriptscriptfont2=\fivesy
+\textfont3=\tenex \scriptfont3=\tenex \scriptscriptfont3=\tenex
+\skewchar\teni='177 \skewchar\seveni='177 \skewchar\fivei='177
+\skewchar\tensy='60 \skewchar\sevensy='60 \skewchar\fivesy='60
+\thinmuskip=3mu \medmuskip=4mu plus 2mu minus 4mu \thickmuskip=5mu plus 5mu
+\mathcode`\+="202B \mathcode`\=="303D \mathcode`\(="4028 \mathcode`\)="5029 \mathcode`\,="613B
+\mathcode`\-="2200 \mathcode`\<="313C
+\delcode`\(="028300 \delcode`\)="029301 \delcode`\[="05B302 \delcode`\]="05D303 \delcode`\.=0
+\mathchardef\sum="1350 \mathchardef\int="1352 \mathchardef\alpha="010B \mathchardef\infty="0231
+\mathchardef\times="2202
+\def\quad{\hskip 10pt }\def\sqrt{\radical"270370 } \def\hat{\mathaccent"705E } \def\vec{\mathaccent"017E }
+\tenrm \hsize=300pt \vsize=500pt \parindent=20pt \baselineskip=12pt \tolerance=10000
+\nulldelimiterspace=1.2pt \scriptspace=0.5pt \delimiterfactor=901 \delimitershortfall=5pt
+\binoppenalty=700 \relpenalty=500
+A formula $a+b=c$ in text, with $x^2$ and $x_1$ and $x_1^2$ and $a^{b^c}$ and ${a\over b}$.
+\catcode`\&=4 \abovedisplayskip=12pt plus 3pt minus 9pt \belowdisplayskip=12pt plus 3pt minus 9pt
+\abovedisplayshortskip=0pt plus 3pt \belowdisplayshortskip=7pt plus 3pt minus 4pt
+\predisplaypenalty=10000 \postdisplaypenalty=0 \displaywidowpenalty=50 \parfillskip=0pt plus 1fil
+\lineskip=1pt \lineskiplimit=0pt \parskip=0pt plus 1pt \mathsurround=0pt
+A paragraph of text that runs on for a line or more before its display, so that the last line is long enough to matter
+$$a+b=c$$
+and goes on after it. Short
+$$\sum_{i=1}^n i={n(n+1)\over 2}\eqno(1)$$
+then a number on the left
+$$x^2+y^2=z^2\leqno(2)$$
+\noindent$$\int_0^\infty f$$
+$$\hbox to 250pt{wide\hfil formula}\eqno(3)$$
+$$\hbox to 250pt{wide\hfil formula}\leqno(4)$$
+$$a\hskip 0pt minus 100pt\hbox to 250pt{shrinks\hfil formula}\eqno(5)$$
+$$\hbox to 320pt{too\hfil wide}$$
+$$\hskip 10pt a\hbox to 240pt{glue\hfil first}\eqno(6)$$
+\hangindent=30pt \hangafter=1 Hanging text before a display that is long enough to fill more than one line of the paragraph, yes
+$$h=1$$
+\hangindent=-40pt \hangafter=-2 More
+$$g=2\eqno(7)$$ after.
+
+\parshape 3 10pt 200pt 20pt 220pt 30pt 240pt Shaped
+$$s=3$$
+shaped again after the display and then
+$$\halign{#\hfil&\quad#\cr one&two\cr\noalign{\hrule}three&four\cr}$$
+\displayindent=25pt done. \everydisplay{\displayindent=15pt } Last
+$$\halign to\displaywidth{#\hfil\tabskip=0pt plus 1fil&#\tabskip=0pt\cr left&right\cr}\tabskip=3pt$$
+$$a\vadjust{\hbox{adjusted}}+b\eqno\hbox{(8)}$$
+$$$$
+$$\eqno(9)$$
+end.
+\par
+\end
