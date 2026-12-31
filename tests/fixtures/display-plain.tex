@@ -1,0 +1,32 @@
+% tests/fixtures/display-plain.tex -- plain.tex's displays
+%
+% \eqno and \leqno, \eqalign, \eqalignno, \leqalignno, \displaylines,
+% \pmatrix, \bordermatrix, \cases, a display in the middle of a line,
+% big delimiters around sums, and a continued fraction.
+\input plain
+\year=2026 \month=12 \day=30 \time=0
+\hsize=4.5in \vsize=7in
+The quadratic formula
+$$x={-b\pm\sqrt{b^2-4ac}\over 2a}\eqno(1)$$
+solves $ax^2+bx+c=0$, and a sum on the left
+$$\sum_{k=1}^n k^2={n(n+1)(2n+1)\over 6}\leqno(2)$$
+is numbered there. Aligned equations:
+$$\eqalign{a&=b+c\cr d+e&=f\cr}\eqno(3)$$
+and numbered lines
+$$\eqalignno{x&=y+z&(4)\cr u&=v&(5)\cr}$$
+with numbers on the left
+$$\leqalignno{p&=q&(6)\cr r+s&=t&(7)\cr}$$
+and lines displayed
+$$\displaylines{a+b+c\cr \hfill d+e=f\cr g\hfill\cr}$$
+A matrix
+$$A=\pmatrix{a_{11}&a_{12}&\ldots&a_{1n}\cr a_{21}&a_{22}&\ldots&a_{2n}\cr \vdots&\vdots&\ddots&\vdots\cr a_{m1}&a_{m2}&\ldots&a_{mn}\cr}$$
+and a bordered one
+$$M=\bordermatrix{&C&I\cr C&1&0\cr I&b&1-b\cr}$$
+with cases
+$$|x|=\cases{x,&if $x\ge0$;\cr -x,&otherwise.\cr}$$
+An integral $$\int_{-\infty}^\infty e^{-x^2}\,dx=\sqrt\pi$$ in the middle of a line, a product
+$$\prod_{j\ge0}\biggl(\sum_{k\ge0}a_{jk}z^k\biggr)=\sum_{n\ge0}z^n\,\Biggl(\sum_{k_0,k_1,\ldots\ge0\atop k_0+k_1+\cdots=n}a_{0k_0}a_{1k_1}\ldots\,\Biggr)$$
+and a continued fraction
+$$a_0+{1\over\displaystyle a_1+{\strut 1\over\displaystyle a_2+{\strut 1\over a_3}}}$$
+ends the page. \centerline{$\underbrace{\overbrace{a+b}^2+c}_3$}
+\bye

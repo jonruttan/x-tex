@@ -57,7 +57,7 @@ gives for the same input.
 ---
     ("! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1" "! Missing $ inserted.\nl.1")
 
-### numbers too large, what a formula in a paragraph cannot hold, and a display, which x-tex does not yet set
+### numbers too large, and what a formula in a paragraph cannot hold
 
 ```tex
 (def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 \\catcode`\\$=3 \\catcode`\\^=7 \\catcode`\\_=8 \\font\\rm=cmr10 \\rm " text) ()))))
@@ -69,11 +69,10 @@ gives for the same input.
              (run "\\hbox{$\\eqno$}")
              (run "\\hbox{$\\leqno$}")
              (run "\\hbox{$\\halign{#\\cr}$}")
-             (run "\\hbox{\\eqno}")
-             (run "\\vbox{a $$ b $$}")))
+             (run "\\hbox{\\eqno}")))
 ```
 ---
-    ("! Bad mathchar (32769).\nl.1" "! Bad delimiter code (134217728).\nl.1" "! You can't use `\\spacefactor' in math mode.\nl.1" "! You can't use `\\prevdepth' in math mode.\nl.1" "! You can't use `\\lastbox' in math mode.\nl.1" "! You can't use `\\eqno' in math mode.\nl.1" "! You can't use `\\leqno' in math mode.\nl.1" "! You can't use `\\halign' in math mode.\nl.1" "! You can't use `\\eqno' in restricted horizontal mode.\nl.1" "! x-tex does not yet have displayed math.\nl.1")
+    ("! Bad mathchar (32769).\nl.1" "! Bad delimiter code (134217728).\nl.1" "! You can't use `\\spacefactor' in math mode.\nl.1" "! You can't use `\\prevdepth' in math mode.\nl.1" "! You can't use `\\lastbox' in math mode.\nl.1" "! You can't use `\\eqno' in math mode.\nl.1" "! You can't use `\\leqno' in math mode.\nl.1" "! You can't use `\\halign' in math mode.\nl.1" "! You can't use `\\eqno' in restricted horizontal mode.\nl.1")
 
 ### families without the fonts a formula needs: a symbol font and an extension font with too few parameters, and a character of a family that has no font
 
