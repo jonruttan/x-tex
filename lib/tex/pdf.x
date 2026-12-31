@@ -33,13 +33,14 @@
 ; each font it uses what tex/type1 reads from the program.  The codes of
 ; a string are the font's own, so no encoding is named.
 ;
-; Not yet here: compressed streams, a font's part in place of the whole,
+; Not yet here: a font's part in place of the whole,
 ; the Unicode of a character for a reader that copies text, paper other
 ; than US Letter, and \special.
 (module tex/pdf)
 
 (import tex/vec vref vset!)
 (import x/codec/bytes)
+(import x/codec/deflate)
 (import x/type/err)
 (import x/type/dict)
 (import tex/tfm tfm-load tfm-char? tfm-width tfm-first tfm-last)
@@ -112,17 +113,21 @@
     (def end! (fn (_) (Bytes put out "endobj\n")))
     (def object! (fn (_ n text) (begin! n) (Bytes put out text) (Bytes put out "\n") (end!)))
     ; A stream object N with the entries ENTRIES in its dictionary and
-    ; the bytes of REGIONS.
+    ; the bytes of REGIONS, compressed as zlib compresses (PDF's
+    ; FlateDecode).  What the compressor leaves behind it is freed here.
     (def stream!
       (fn (_ n entries regions)
+        (def plain (Bytes writer))
+        ((fn (each l) (unless (null? l) (do (Bytes put plain (first l)) (each (rest l))))) regions)
+        (def packed
+          ((fn (_ r) (Deflate zlib (first r) (first (rest r)) (first (rest (rest r))))) (Bytes written plain)))
         (begin! n)
         (Bytes put out
-          (Str8 append "<< " entries "/Length "
-            (Str8 str ((fn (self l k) (if (null? l) k (self (rest l) (int+ k (Bytes length (first l)))))) regions 0))
-            " >>\nstream\n"))
-        ((fn (each l) (unless (null? l) (do (Bytes put out (first l)) (each (rest l))))) regions)
+          (Str8 append "<< " entries "/Filter /FlateDecode /Length " (Str8 str (first (rest packed))) " >>\nstream\n"))
+        (Bytes put out (list (first packed) 0 (first (rest packed))))
         (Bytes put out "\nendstream\n")
-        (end!)))
+        (end!)
+        (Heap collect)))
 
     (Bytes put out "%PDF-1.4\n%")
     (Bytes put-u8 out 226) (Bytes put-u8 out 227) (Bytes put-u8 out 207) (Bytes put-u8 out 211)

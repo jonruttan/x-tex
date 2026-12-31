@@ -28,7 +28,7 @@ none, when a page is shipped as it stands.
 |---|---|---|
 | Font metrics (TFM), scaled as TeX scales them | `tex/tfm` | characters, ligature and kern programs, italic corrections, parameters, the larger sizes of a character and the pieces one is built of |
 | The DVI file, with TeX's choice of `w x y z` moves | `tex/dvi` | preamble, pages, fonts, rules, postamble |
-| The PDF file, made from the DVI file | `tex/pdf`, `tex/type1` | every character and rule where the DVI file puts it, on US Letter paper with TeX's inch of margin; the Computer Modern fonts as their Type 1 outlines, whole, with the widths of the TFM files |
+| The PDF file, made from the DVI file | `tex/pdf`, `tex/type1` | every character and rule where the DVI file puts it, on US Letter paper with TeX's inch of margin; the Computer Modern fonts as their Type 1 outlines, whole, with the widths of the TFM files; streams compressed by x-lang's own deflate |
 | Lines into tokens by category code, `^^` notation | `tex/mouth` | `\input`, `\endinput` |
 | Numbers, dimensions, glue, keywords, file names | `tex/scan` | every unit, `true` units, `fil` to `filll`, `mu`; a font by its identifier, `\font` or a math family; `\fontdimen`, `\hyphenchar`, `\skewchar`; `\lastpenalty`, `\lastkern`, `\lastskip`, `\inputlineno`, `\badness`, `\prevgraf` |
 | Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\fontname`, `\the` of a number, a dimension, glue, math glue, a font or a token list; `\if`, `\ifcat`, `\ifnum`, `\ifdim`, `\ifodd`, `\ifx`, `\ifcase`, `\ifvoid`, `\ifhbox`, `\ifvbox`, the mode tests |
@@ -49,8 +49,8 @@ changes inside a paragraph, a font's boundary character,
 waits for its page, the log file, error recovery, and `\dump`. A run that
 meets what is not here stops and says which.
 
-A PDF file is the DVI file's pages and no more: its streams are not
-compressed, a font is carried whole and not the part a file uses, text
+A PDF file is the DVI file's pages and no more: a font is carried whole
+and not the part a file uses, text
 copied out of a reader is the fonts' own codes, and `manfnt` has no
 outline here, so a file that sets it has no PDF file.
 
