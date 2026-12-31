@@ -302,10 +302,15 @@
            ((fn (_ n)
               (def v (Vector make n ()))
               ((fn (self l k) (unless (null? l) (do (vset! k (first l) v) (self (rest l) (int+ k 1))))) nodes 0)
+              ; No word is looked for at glue inside a formula.
+              (def formula (Vector of #f))
               ((fn (self i out)
                  (match
                    ((not (int< i n)) (List reverse out))
-                   ((not (int= (node-kind (vref i v)) n-glue)) (self (int+ i 1) (pair (vref i v) out)))
+                   ((not (int= (node-kind (vref i v)) n-glue))
+                     (do (when (int= (node-kind (vref i v)) 9) (vset! 0 (int= 0 (vref 2 (vref i v))) formula))
+                         (self (int+ i 1) (pair (vref i v) out))))
+                   ((vref 0 formula) (self (int+ i 1) (pair (vref i v) out)))
                    (#t
                      ((fn (_ word)
                         ((fn (_ places)

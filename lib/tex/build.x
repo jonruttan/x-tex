@@ -26,43 +26,50 @@
 (import x/type/dict)
 (import tex/arith xn-over-d nx-plus-y x-over-n scaled-string real-times-round)
 (import tex/state
-  c-relax c-left-brace c-right-brace c-tab-mark c-car-ret c-mac-param c-spacer c-letter
-  c-other-char c-par-end c-stop c-char-num c-make-box c-leader-ship c-ex-space c-char-given
-  c-max-non-prefixed c-assign-int c-def-code c-set-font c-def-font c-max-command c-begin-group
-  c-end-group c-end-cs-name c-register c-advance c-multiply c-divide c-prefix c-let
-  c-shorthand-def c-def c-expand-after c-no-expand c-if-test c-fi-or-else c-cs-name c-convert
-  c-the c-call t-expand t-frozen-relax tick! tok=? i-global-defs c-hskip c-kern c-assign-dimen
-  c-assign-glue t-dimens t-glues g-space-skip g-xspace-skip dimen-par glue-par registers
-  spec-make spec-width spec-stretch spec-shrink spec-stretch-order spec-shrink-order spec-zero
-  c-input c-toks-register c-assign-toks k-output k-every-hbox toks-cell c-hmove c-vmove c-un-hbox
-  c-un-vbox c-vskip c-vrule c-hrule c-set-aux c-set-box-dimen c-set-box t-boxes d-line-skip-limit
-  d-box-max-depth g-line-skip g-baseline-skip k-every-vbox c-remove-item c-ignore-spaces
-  c-penalty c-start-par c-ital-corr c-case-shift c-message c-extension c-math-given c-last-item
-  c-assign-mu-glue c-assign-font-dimen c-assign-font-int c-def-family c-hyph-data t-fams
-  t-font-ids t-font-ints t-terminal code-table code-of i-default-hyphen-char i-default-skew-char
-  c-after-assignment c-after-group t-after-token t-after-group i-new-line-char d-par-indent
-  group-after! c-discretionary c-set-prev-graf c-set-shape t-par-shape i-widow-penalty
-  i-looseness i-left-hyphen-min i-right-hyphen-min d-hsize d-hang-indent g-par-skip k-every-par
-  c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page c-top-bot-mark
-  d-split-max-depth g-split-top-skip i-floating-penalty c-endv c-halign c-valign c-no-align
-  c-omit t-aligns t-endv g-tab-skip k-every-cr t-ints t-null-cs t-fonts t-font-count t-cur-font
-  t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx!
-  cell-make cell-cmd cell-value cell-name cell-code tex-error tex-missing group-begin! group-code
-  group-end! define! define-global! cs-cell active-cell primitive! i-mag i-max-dead-cycles
-  i-hang-after int-par sf-code tex-make)
+  c-relax c-left-brace c-right-brace c-math-shift c-tab-mark c-car-ret c-mac-param c-sup-mark
+  c-sub-mark c-spacer c-letter c-other-char c-par-end c-stop c-char-num c-make-box c-leader-ship
+  c-ex-space c-char-given c-max-non-prefixed c-assign-int c-def-code c-set-font c-def-font
+  c-max-command c-begin-group c-end-group c-end-cs-name c-register c-advance c-multiply c-divide
+  c-prefix c-let c-shorthand-def c-def c-expand-after c-no-expand c-if-test c-fi-or-else
+  c-cs-name c-convert c-the c-call t-expand t-frozen-relax tick! tok=? i-global-defs c-hskip
+  c-kern c-assign-dimen c-assign-glue t-dimens t-glues g-space-skip g-xspace-skip dimen-par
+  glue-par registers spec-make spec-width spec-stretch spec-shrink spec-stretch-order
+  spec-shrink-order spec-zero c-input c-toks-register c-assign-toks k-output k-every-hbox
+  toks-cell c-hmove c-vmove c-un-hbox c-un-vbox c-vskip c-vrule c-hrule c-set-aux c-set-box-dimen
+  c-set-box t-boxes d-line-skip-limit d-box-max-depth g-line-skip g-baseline-skip k-every-vbox
+  c-remove-item c-ignore-spaces c-penalty c-start-par c-ital-corr c-case-shift c-message
+  c-extension c-math-given c-last-item c-assign-mu-glue c-assign-font-dimen c-assign-font-int
+  c-def-family c-hyph-data t-fams t-font-ids t-font-ints t-terminal code-table code-of
+  i-default-hyphen-char i-default-skew-char c-after-assignment c-after-group t-after-token
+  t-after-group i-new-line-char d-par-indent group-after! c-discretionary c-set-prev-graf
+  c-set-shape t-par-shape i-widow-penalty i-looseness i-left-hyphen-min i-right-hyphen-min
+  d-hsize d-hang-indent g-par-skip k-every-par c-set-page-dimen c-set-page-int c-mark c-insert
+  c-vadjust t-page c-top-bot-mark d-split-max-depth g-split-top-skip i-floating-penalty c-endv
+  c-halign c-valign c-no-align c-omit t-aligns t-endv g-tab-skip k-every-cr c-delim-num
+  c-math-char-num c-mskip c-mkern c-math-accent c-eq-no c-left-right c-math-comp c-limit-switch
+  c-above c-math-style c-math-choice c-non-script c-vcenter c-radical i-fam d-math-surround
+  k-every-math t-ints t-null-cs t-fonts t-font-count t-cur-font t-cmd t-chr t-cs t-tok t-align
+  t-nest t-dvi t-find-font t-font-glue t-par t-done tx tx! cell-make cell-cmd cell-value
+  cell-name cell-code tex-error tex-missing group-begin! group-code group-end! define!
+  define-global! cs-cell active-cell primitive! i-mag i-max-dead-cycles i-hang-after int-par
+  sf-code tex-make)
 (import tex/mouth get-next back-input! back-token! back-list! template-input!)
 (import x/codec/bytes)
 (import tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals scan-left-brace scan-keyword
         scan-four-bit-int scan-fifteen-bit-int scan-font-ident scan-font-dimen font-param
-        scan-int scan-char-num scan-eight-bit-int scan-file-name scan-normal-dimen scan-glue)
+        scan-int scan-char-num scan-eight-bit-int scan-file-name scan-normal-dimen scan-glue scan-dimen
+        font-param-count)
 (import tex/expand tex-expand scan-toks cs-string tokens-string)
 (import tex/tfm tfm-load tfm-name tfm-design-size tfm-size tfm-char? tfm-italic tfm-lig-kern)
 (import tex/dvi dvi-make dvi-finish!)
 (import tex/box n-hlist n-vlist n-char n-ligature n-glue n-kern n-penalty node-kind char-node ligature-node kern-node
         glue-spec glue-node rule-node rule-running penalty-node null-box
         box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node
-        ins-node mark-node adjust-node box-migrate leader-node n-rule n-unset box-width box-unset box-set)
+        ins-node mark-node adjust-node box-migrate leader-node n-rule n-unset box-width box-unset box-set math-node)
 (import tex/par line-break)
+(import tex/math math-to-hlist noad-make field-make field-copy! fraction-make style-node choice-node null-delimiter
+        math-default mu-glue cond-math-glue n-ord n-op n-inner n-radical n-under n-over n-accent n-vcenter n-left
+        n-right)
 (import tex/hyph hyph-ready? hyph-language hyph-pattern! hyph-exception!)
 (import tex/page page-make page-build! page-output-active! page-dead-cycles page-dead-cycles!
         page-insert-penalties! page-empty? page-dimen! page-take-held! page-vsplit!)
@@ -116,7 +123,8 @@
     (tex-error t
       (Str8 append "You can't use `\\" name "' in "
         ((fn (_ m) (match ((int= m %vmode) "vertical") ((int= m (int- 0 %vmode)) "internal vertical")
-                          ((int= m %hmode) "horizontal") (#t "restricted horizontal")))
+                          ((int= m %hmode) "horizontal") ((int= m 203) "display math") ((int= m -203) "math")
+                          (#t "restricted horizontal")))
          (%mode t))
         " mode"))))
 (def %append! (fn (_ t node) ((fn (_ f) (vset! 1 (pair node (vref 1 f)) f)) (%frame t))))
@@ -314,6 +322,8 @@
                        (do (%append-to-vlist! t box)
                            ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l))))) moved)
                            (when (int< 0 (%mode t)) (%build-page! t))))
+                     ; A box in a formula is an ordinary symbol (tex.web 1076).
+                     ((%math? t) ((fn (_ n) (vset! 0 2 (vref 1 n)) (vset! 1 box (vref 1 n)) (%append! t n)) (noad-make n-ord)))
                      (#t (do (%space-factor! t 1000) (%append! t box)))))))
       ((int< where %to-page)
         ((fn (_ n)
@@ -350,6 +360,7 @@
       ((int= which 2)
         ((fn (_ f)
            (when (if (int= (vref 0 f) %vmode) (null? (vref 1 f)) #f) (%cant t "lastbox"))
+           (when (%math? t) (%cant t "lastbox"))
            ((fn (_ l)
               (match ((if (null? l) #f (int< (node-kind (first l)) 2))
                        (do (vset! 1 (rest l) f)
@@ -607,10 +618,343 @@
            ; A brace cannot end an entry of an alignment, and the one that
            ; ends \noalign's material is followed by what follows a row
            ; (tex.web 1132, 1133).
+           ; A formula in braces ends: it is the field that waited for
+           ; it, a lone symbol in it the field itself, and a lone accent
+           ; takes the place of the noad made for the braces (tex.web
+           ; 1186, 1187).
+           ((int= code %math-group)
+             ((fn (_ words)
+                ((fn (_ field p)
+                   (vset! 0 3 field)
+                   (vset! 1 p field)
+                   (when (if (null? p) #f (null? (rest p)))
+                     ((fn (_ only f)
+                        (match
+                          ((int= (node-kind only) n-ord)
+                            (when (if (int= 0 (vref 0 (vref 3 only))) (int= 0 (vref 0 (vref 2 only))) #f)
+                              (field-copy! field (vref 1 only))))
+                          ((int= (node-kind only) n-accent)
+                            (when (if (null? (vref 1 f)) #f
+                                      (if (int= (node-kind (first (vref 1 f))) n-ord) (obj-same? field (vref 1 (first (vref 1 f)))) #f))
+                              (vset! 1 (pair only (rest (vref 1 f))) f)))
+                          (#t ())))
+                      (first p) (%frame t))))
+                 (first words) (%fin-mlist! t ())))
+              (%unsave! t)))
+           ; The box of \vcenter ends (tex.web 1168).
+           ((int= code %vcenter-group)
+             (do (%end-graf! t)
+                 ((fn (_ words nodes)
+                    (tx! t t-nest (rest (tx t t-nest)))
+                    ((fn (_ n)
+                       (vset! 0 2 (vref 1 n))
+                       (vset! 1 (vpack t nodes (first (rest words)) (first words) 1073741823) (vref 1 n))
+                       (%append! t n))
+                     (noad-make n-vcenter)))
+                  (%unsave! t) (List reverse (vref 1 (%frame t))))))
+           ; One of \mathchoice's lists ends, and the next begins (tex.web
+           ; 1174).
+           ((int= code %math-choice-group)
+             ((fn (_ words)
+                ((fn (_ p)
+                   (vset! (int+ 1 (first words)) p (first (vref 1 (%frame t))))
+                   (when (int< (first words) 3) (%choice-list! t (int+ 1 (first words)))))
+                 (%fin-mlist! t ())))
+              (%unsave! t)))
+           ((int= code %math-shift-group) (tex-error t "Extra }, or forgotten $"))
+           ((int= code %math-left-group) (tex-error t "Extra }, or forgotten \\right"))
            ((int= code %align-group) (tex-error t "Missing \\cr inserted"))
            ((int= code %no-align-group) (do (%end-graf! t) (%unsave! t) (%align-peek! t)))
            ((int= code %semi-simple-group) (tex-error t "Extra }, or forgotten \\endgroup"))
            (#t (tex-missing t "every kind of group")))))
+
+; --- math --------------------------------------------------------------------
+
+; A formula is read into a math list, in a list of mode %mmode whose
+; third slot is the fraction waiting for its denominator, or nil, and is
+; made boxes by tex/math when it ends (tex.web parts 34, 48).
+(def %mmode 203)
+(def %math-group 9)
+(def %vcenter-group 12)
+(def %math-choice-group 13)
+(def %math-shift-group 15)
+(def %math-left-group 16)
+(def %math? (fn (_ t) ((fn (_ m) (if (int= m %mmode) #t (int= m (int- 0 %mmode)))) (%mode t))))
+
+; What ends the innermost group is missing: TeX's words for it (tex.web
+; 1064, 1065).
+(def %off-save!
+  (fn (_ t)
+    ((fn (_ code)
+       (tex-error t
+         (match ((null? code) "Missing } inserted")
+                ((int= code %semi-simple-group) "Missing \\endgroup inserted")
+                ((int= code %math-shift-group) "Missing $ inserted")
+                ((int= code %math-left-group) "Missing \\right. inserted")
+                (#t "Missing } inserted"))))
+     (group-code t))))
+
+; A math list begins, in a group of kind CODE that keeps WORDS (tex.web
+; 1136).
+(def %push-math!
+  (fn (_ t code words)
+    (tx! t t-nest (pair (Vector of (int- 0 %mmode) () () 0) (tx t t-nest)))
+    (group-begin! t code words)))
+
+; $ in a paragraph begins a formula: \fam is -1 in it, and \everymath is
+; read first (tex.web 1138, 1139).
+(def %init-math!
+  (fn (_ t)
+    (get-next t)
+    (if (if (int= (tx t t-cmd) c-math-shift) (int< 0 (%mode t)) #f)
+        (tex-missing t "displayed math")
+        (do (back-input! t)
+            (%push-math! t %math-shift-group ())
+            (define! t (vref i-fam (tx t t-ints)) 0 -1)
+            ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-math)))))))
+
+; The family a character of variable family takes: \fam when it names
+; one, else nil.
+(def %cur-fam (fn (_ t) ((fn (_ f) (if (if (int< f 0) #t (int< 15 f)) () f)) (int-par t i-fam))))
+
+; The math character numbered C fills FIELD (tex.web 1151).
+(def %math-char!
+  (fn (_ t field c)
+    (vset! 0 1 field)
+    (vset! 2 (int% c 256) field)
+    (vset! 1 (if (if (int< c 28672) #f (not (null? (%cur-fam t)))) (%cur-fam t) (int% (int/ c 256) 16)) field)))
+
+; The number of the math character the token last read says, when it
+; says one: a character's \mathcode, or what follows \char, \mathchar or
+; \delimiter.  nil for anything else, and #t when the character's code is
+; 32768: it is read again as an active character (tex.web 1151, 1152).
+(def %math-number
+  (fn (_ t)
+    (def cmd (tx t t-cmd))
+    (def of-char
+      (fn (_ chr)
+        ((fn (_ c) (if (int= c 32768) (do (back-token! t (active-cell t chr)) #t) c)) (code-of t (lit math) chr))))
+    (match ((if (int= cmd c-letter) #t (if (int= cmd c-other-char) #t (int= cmd c-char-given))) (of-char (tx t t-chr)))
+           ((int= cmd c-char-num) (of-char (scan-char-num t)))
+           ((int= cmd c-math-char-num) (scan-fifteen-bit-int t))
+           ((int= cmd c-math-given) (tx t t-chr))
+           ((int= cmd c-delim-num) (int/ (%scan-delimiter-code t) 4096))
+           (#t ()))))
+
+(def %scan-delimiter-code
+  (fn (_ t)
+    ((fn (_ n)
+       (when (if (int< n 0) #t (int< 134217727 n)) (tex-error t (Str8 append "Bad delimiter code (" (Str8 str n) ")")))
+       n)
+     (scan-int t))))
+
+; FIELD is filled with what comes next: a math character, or a formula
+; in braces, which becomes its math list when the braces close (tex.web
+; 1151-1153).
+(def %scan-math!
+  (fn (self t field)
+    (get-non-blank-non-relax t)
+    ((fn (_ c)
+       (match ((null? c) (do (back-input! t) (scan-left-brace t) (%push-math! t %math-group (list field))))
+              ((number? c) (%math-char! t field c))
+              (#t (self t field))))
+     (%math-number t))))
+
+; The math character numbered C joins the list, a noad of the class its
+; number says (tex.web 1155).
+(def %set-math-char!
+  (fn (_ t c)
+    (unless (not (number? c))
+      ((fn (_ n)
+         (%math-char! t (vref 1 n) c)
+         (%append! t n))
+       (noad-make (if (int< c 28672) (int+ n-ord (int/ c 4096)) n-ord))))))
+
+; A delimiter: the 27 bits that follow when CODE?, else those of the
+; next character's \delcode or after \delimiter (tex.web 1160).
+(def %scan-delimiter
+  (fn (_ t code?)
+    ((fn (_ n)
+       (when (int< n 0) (tex-error t "Missing delimiter (. inserted)"))
+       (list (int% (int/ n 1048576) 16) (int% (int/ n 4096) 256) (int% (int/ n 256) 16) (int% n 256)))
+     (if code? (%scan-delimiter-code t)
+         (do (get-non-blank-non-relax t)
+             (match ((if (int= (tx t t-cmd) c-letter) #t (int= (tx t t-cmd) c-other-char)) (code-of t (lit del) (tx t t-chr)))
+                    ((int= (tx t t-cmd) c-delim-num) (%scan-delimiter-code t))
+                    (#t -1)))))))
+
+; The math list being built ends: its items, first one first.  A
+; fraction waiting takes them as its denominator and is the list, with
+; the \left before it and RIGHT, a \right noad, after it when the list
+; was begun by \left (tex.web 1184, 1185).
+(def %fin-mlist!
+  (fn (_ t right)
+    (def f (%frame t))
+    (def nodes (List reverse (vref 1 f)))
+    (def waiting (vref 2 f))
+    (tx! t t-nest (rest (tx t t-nest)))
+    (match ((null? waiting) (if (null? right) nodes (List append nodes (list right))))
+           (#t
+             (do (vset! 0 3 (vref 3 waiting))
+                 (vset! 1 nodes (vref 3 waiting))
+                 (if (null? right) (list waiting)
+                     ((fn (_ numerator)
+                        (vset! 1 (rest numerator) (vref 2 waiting))
+                        (list (first numerator) waiting right))
+                      (vref 1 (vref 2 waiting)))))))))
+
+; ^ and _ : a script of the noad before, or of an empty one when there is
+; none that can take it (tex.web 1176, 1177).
+(def %sub-sup!
+  (fn (_ t)
+    (def slot (if (int= (tx t t-cmd) c-sup-mark) 2 3))
+    (def l (vref 1 (%frame t)))
+    (def takes? (if (null? l) #f (if (int< (node-kind (first l)) n-ord) #f (int< (node-kind (first l)) n-left))))
+    (when (if takes? (not (int= 0 (vref 0 (vref slot (first l))))) #f)
+      (tex-error t (if (int= slot 2) "Double superscript" "Double subscript")))
+    (unless takes? (%append! t (noad-make n-ord)))
+    (%scan-math! t (vref slot (first (vref 1 (%frame t)))))))
+
+; \over and its kin: what the list holds so far is the numerator of a
+; fraction that waits for the list's end (tex.web 1181, 1182).
+(def %math-fraction!
+  (fn (_ t)
+    (def c (tx t t-chr))
+    (def f (%frame t))
+    (unless (null? (vref 2 f)) (tex-error t "Ambiguous; you need another { and }"))
+    (def left (if (int< c 3) null-delimiter (%scan-delimiter t #f)))
+    (def right (if (int< c 3) null-delimiter (%scan-delimiter t #f)))
+    (def thickness (match ((int= (int% c 3) 0) (scan-normal-dimen t)) ((int= (int% c 3) 1) math-default) (#t 0)))
+    (vset! 2 (fraction-make thickness (List reverse (vref 1 f)) left right) f)
+    (vset! 1 () f)))
+
+; \left begins a list that \right ends: the list between two delimiters
+; as high as it is, an inner noad (tex.web 1191).
+(def %math-left-right!
+  (fn (_ t)
+    (def kind (tx t t-chr))
+    (def code (group-code t))
+    (match
+      ((if (int= kind n-right) (not (if (null? code) #f (int= code %math-left-group))) #f)
+        (if (if (null? code) #f (int= code %math-shift-group)) (do (%scan-delimiter t #f) (tex-error t "Extra \\right"))
+            (%off-save! t)))
+      (#t
+        ((fn (_ p)
+           (vset! 4 (%scan-delimiter t #f) p)
+           (if (int= kind n-left)
+               (do (%push-math! t %math-left-group ()) (%append! t p))
+               ((fn (_ l)
+                  (%unsave! t)
+                  ((fn (_ n) (vset! 0 3 (vref 1 n)) (vset! 1 l (vref 1 n)) (%append! t n)) (noad-make n-inner)))
+                (%fin-mlist! t p))))
+         (noad-make kind))))))
+
+; One of \mathchoice's four lists begins, WHICH of them from 0.
+(def %choice-list!
+  (fn (_ t which)
+    (%push-math! t %math-choice-group (list which))
+    (scan-left-brace t)))
+
+; Whether the fonts of families 2 and 3 have the parameters a formula is
+; set by (tex.web 1195).
+(def %math-fonts!
+  (fn (_ t)
+    (def lacks?
+      (fn (_ fam count)
+        ((fn (_ few?) (if (few? 0) #t (if (few? 16) #t (few? 32))))
+         (fn (_ size) (int< (font-param-count t (cell-value (vref (int+ fam size) (tx t t-fams)))) count)))))
+    (when (lacks? 2 22) (tex-error t "Math formula deleted: Insufficient symbol fonts"))
+    (when (lacks? 3 13) (tex-error t "Math formula deleted: Insufficient extension fonts"))))
+
+; $ ends the formula: its math list becomes a horizontal list in the
+; paragraph, between two nodes that carry \mathsurround, with penalties
+; where a line may break when the paragraph is one that is broken
+; (tex.web 1194, 1196).
+(def %after-math!
+  (fn (_ t)
+    (%math-fonts! t)
+    (def mlist (%fin-mlist! t ()))
+    (%append! t (math-node (dimen-par t d-math-surround) #f))
+    ((fn (each l) (unless (null? l) (do (%append! t (first l)) (each (rest l)))))
+     (math-to-hlist t mlist 2 (int< 0 (%mode t))))
+    (%append! t (math-node (dimen-par t d-math-surround) #t))
+    (%space-factor! t 1000)
+    (%unsave! t)))
+
+; A command met in math mode that math reads its own way: #t when it was
+; obeyed here, #f when it is obeyed as in any mode (tex.web 1045, 1046,
+; 1151-1193).
+(def %math-step!
+  (fn (_ t cmd)
+    (def dollar (fn (_) (tex-error t "Missing $ inserted")))
+    (match
+      ((if (int= cmd c-letter) #t (if (int= cmd c-other-char) #t (if (int= cmd c-char-given) #t
+          (if (int= cmd c-char-num) #t (if (int= cmd c-math-char-num) #t (if (int= cmd c-math-given) #t (int= cmd c-delim-num)))))))
+        (do (%set-math-char! t (%math-number t)) #t))
+      ; A control space is the space between words at a space factor of
+      ; 1000; the slot %space! reads the factor from holds a math list's
+      ; waiting fraction, which is put back.
+      ((int= cmd c-ex-space) (do ((fn (_ aux) (vset! 2 1000 (%frame t)) (%space! t) (vset! 2 aux (%frame t))) (vref 2 (%frame t))) #t))
+      ((int= cmd c-left-brace)
+        (do ((fn (_ n) (%append! t n) (back-input! t) (%scan-math! t (vref 1 n))) (noad-make n-ord)) #t))
+      ((int= cmd c-math-shift)
+        (do (if ((fn (_ code) (if (null? code) #f (int= code %math-shift-group))) (group-code t)) (%after-math! t) (%off-save! t)) #t))
+      ((int= cmd c-math-comp)
+        (do ((fn (_ n) (%append! t n) (%scan-math! t (vref 1 n))) (noad-make (tx t t-chr))) #t))
+      ((int= cmd c-limit-switch)
+        (do ((fn (_ l)
+               (if (if (null? l) #f (int= (node-kind (first l)) n-op)) (vset! 4 (tx t t-chr) (first l))
+                   (tex-error t "Limit controls must follow a math operator")))
+             (vref 1 (%frame t)))
+            #t))
+      ((int= cmd c-radical)
+        (do ((fn (_ n) (%append! t n) (vset! 4 (%scan-delimiter t #t) n) (%scan-math! t (vref 1 n))) (noad-make n-radical)) #t))
+      ((int= cmd c-math-accent)
+        (do ((fn (_ n field)
+               (%append! t n)
+               (%math-char! t field (scan-fifteen-bit-int t))
+               (vset! 4 field n)
+               (%scan-math! t (vref 1 n)))
+             (noad-make n-accent) (field-make))
+            #t))
+      ((int= cmd c-vcenter)
+        (do ((fn (_ spec)
+               (group-begin! t %vcenter-group (list (first spec) (rest spec)))
+               (scan-left-brace t)
+               (%normal-paragraph! t)
+               (tx! t t-nest (pair (Vector of (int- 0 %vmode) () %ignore-depth 0) (tx t t-nest)))
+               ((fn (_ every) (unless (null? every) (back-list! t every))) (cell-value (toks-cell t k-every-vbox))))
+             (match ((scan-keyword t "to") (pair #t (scan-normal-dimen t)))
+                    ((scan-keyword t "spread") (pair #f (scan-normal-dimen t)))
+                    (#t (pair #f 0))))
+            #t))
+      ((int= cmd c-math-style) (do (%append! t (style-node (tx t t-chr))) #t))
+      ((int= cmd c-non-script) (do (%append! t (Vector of n-glue spec-zero cond-math-glue)) #t))
+      ((int= cmd c-math-choice) (do (%append! t (choice-node)) (%choice-list! t 0) #t))
+      ((if (int= cmd c-sup-mark) #t (int= cmd c-sub-mark)) (do (%sub-sup! t) #t))
+      ((int= cmd c-above) (do (%math-fraction! t) #t))
+      ((int= cmd c-left-right) (do (%math-left-right! t) #t))
+      ((int= cmd c-eq-no) (%cant t (if (int= (tx t t-chr) 1) "leqno" "eqno")))
+      ((int= cmd c-start-par)
+        (do (when (int= (tx t t-chr) 1)
+              ((fn (_ n) (vset! 0 2 (vref 1 n)) (vset! 1 (null-box (dimen-par t d-par-indent)) (vref 1 n)) (%append! t n))
+               (noad-make n-ord)))
+            #t))
+      ((int= cmd c-ital-corr) (do (%append! t (kern-node 0)) #t))
+      ((int= cmd c-kern) (do (%append! t (explicit-kern-node (scan-normal-dimen t))) #t))
+      ((int= cmd c-mkern) (do (%append! t (Vector of n-kern (first (scan-dimen t #t #f ())) mu-glue)) #t))
+      ((int= cmd c-hskip) (do (%append! t (glue-node (%hskip-glue t (tx t t-chr)))) #t))
+      ((int= cmd c-mskip) (do (%append! t (Vector of n-glue (scan-glue t 3) mu-glue)) #t))
+      ((int= cmd c-vrule) (do (%append! t (%rule-spec t #t)) #t))
+      ((int= cmd c-vmove)
+        (do ((fn (_ up?) ((fn (_ by) (%scan-box! t (if up? (int- 0 by) by))) (scan-normal-dimen t))) (int= (tx t t-chr) 1)) #t))
+      ((int= cmd c-un-hbox) (do (%unpackage! t n-hlist) #t))
+      ((int= cmd c-set-aux) (%cant t (if (int= (tx t t-chr) %vmode) "prevdepth" "spacefactor")))
+      ((int= cmd c-halign) (%cant t "halign"))
+      ((if (int= cmd c-endv) #t (if (int= cmd c-vskip) #t (if (int= cmd c-un-vbox) #t (if (int= cmd c-valign) #t (int= cmd c-hrule)))))
+        (dollar))
+      ((if (not (null? (tx t t-cs))) (if (int= cmd c-par-end) #t (int= cmd c-stop)) #f) (dollar))
+      (#t #f))))
 
 ; --- alignments --------------------------------------------------------------
 
@@ -1498,6 +1842,7 @@
     (def cmd (tx t t-cmd))
     (def character? (if (int= cmd c-letter) #t (if (int= cmd c-other-char) #t (int= cmd c-char-given))))
     (match
+      ((if (%math? t) (%math-step! t cmd) #f) ())
       ((int= cmd c-relax) ())
       ((int= cmd c-spacer) (when (%horizontal? t) (%space! t)))
       (character? (if (%horizontal? t) (%characters! t (tx t t-chr)) (%back-to-new-graf! t)))
@@ -1537,7 +1882,13 @@
       ((int= cmd c-discretionary) (if (%vertical? t) (%back-to-new-graf! t) (%discretionary! t)))
       ; A math character belongs to math, and so do the quantities that
       ; can only be read (tex.web 1046, 1048).
-      ((int= cmd c-math-given) (tex-error t "Missing $ inserted"))
+      ((int= cmd c-math-shift) (if (%vertical? t) (%back-to-new-graf! t) (%init-math! t)))
+      ((if (int= cmd c-math-given) #t (if (int= cmd c-sup-mark) #t (if (int= cmd c-sub-mark) #t
+          (if (int= cmd c-math-char-num) #t (if (int= cmd c-delim-num) #t (if (int= cmd c-mskip) #t
+          (if (int= cmd c-mkern) #t (if (int= cmd c-math-accent) #t
+          (if (int= cmd c-radical) #t (if (int< cmd c-left-right) #f (int< cmd c-case-shift)))))))))))
+        (tex-error t "Missing $ inserted"))
+      ((int= cmd c-eq-no) (%cant t (if (int= (tx t t-chr) 1) "leqno" "eqno")))
       ((int= cmd c-last-item)
         (%cant t ((fn (_ n) (match ((int= n 0) "lastpenalty") ((int= n 1) "lastkern") ((int= n 2) "lastskip")
                                    ((int= n 3) "inputlineno") (#t "badness")))
@@ -1722,6 +2073,27 @@
     (primitive! t "botmark" c-top-bot-mark 2)
     (primitive! t "splitfirstmark" c-top-bot-mark 3)
     (primitive! t "splitbotmark" c-top-bot-mark 4)
+    (primitive! t "mathchar" c-math-char-num 0)
+    (primitive! t "delimiter" c-delim-num 0)
+    (all! c-math-comp n-ord (list "mathord" "mathop" "mathbin" "mathrel" "mathopen" "mathclose" "mathpunct" "mathinner"))
+    (primitive! t "underline" c-math-comp n-under)
+    (primitive! t "overline" c-math-comp n-over)
+    (all! c-limit-switch 0 (list "displaylimits" "limits" "nolimits"))
+    (all! c-above 0 (list "above" "over" "atop" "abovewithdelims" "overwithdelims" "atopwithdelims"))
+    (primitive! t "displaystyle" c-math-style 0)
+    (primitive! t "textstyle" c-math-style 2)
+    (primitive! t "scriptstyle" c-math-style 4)
+    (primitive! t "scriptscriptstyle" c-math-style 6)
+    (primitive! t "mathchoice" c-math-choice 0)
+    (primitive! t "nonscript" c-non-script 0)
+    (primitive! t "vcenter" c-vcenter 0)
+    (primitive! t "left" c-left-right n-left)
+    (primitive! t "right" c-left-right n-right)
+    (primitive! t "radical" c-radical 0)
+    (primitive! t "mathaccent" c-math-accent 0)
+    (all! c-eq-no 0 (list "eqno" "leqno"))
+    (primitive! t "mskip" c-mskip 5)
+    (primitive! t "mkern" c-mkern 99)
     (primitive! t "halign" c-halign 0)
     (primitive! t "valign" c-valign 0)
     (primitive! t "noalign" c-no-align 0)

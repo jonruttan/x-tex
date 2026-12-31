@@ -1,0 +1,58 @@
+% tests/fixtures/math.tex -- formulas in paragraphs, without plain TeX
+%
+% Four families set by hand; scripts, fractions, operators with limits,
+% radicals, accents, delimiters that grow, \mathchoice, \vcenter, math
+% glue and kerns, \nonscript, \mathsurround, and formulas broken across
+% lines after their relations and binary operations.
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6 \catcode`\$=3 \catcode`\^=7 \catcode`\_=8
+\year=2026 \month=1 \day=1 \time=0
+\font\tenrm=cmr10 \font\sevenrm=cmr7 \font\fiverm=cmr5
+\font\teni=cmmi10 \font\seveni=cmmi7 \font\fivei=cmmi5
+\font\tensy=cmsy10 \font\sevensy=cmsy7 \font\fivesy=cmsy5
+\font\tenex=cmex10
+\textfont0=\tenrm \scriptfont0=\sevenrm \scriptscriptfont0=\fiverm
+\textfont1=\teni \scriptfont1=\seveni \scriptscriptfont1=\fivei
+\textfont2=\tensy \scriptfont2=\sevensy \scriptscriptfont2=\fivesy
+\textfont3=\tenex \scriptfont3=\tenex \scriptscriptfont3=\tenex
+\skewchar\teni='177 \skewchar\seveni='177 \skewchar\fivei='177
+\skewchar\tensy='60 \skewchar\sevensy='60 \skewchar\fivesy='60
+\thinmuskip=3mu \medmuskip=4mu plus 2mu minus 4mu \thickmuskip=5mu plus 5mu
+\mathcode`\+="202B \mathcode`\=="303D \mathcode`\(="4028 \mathcode`\)="5029 \mathcode`\,="613B
+\mathcode`\-="2200 \mathcode`\<="313C
+\delcode`\(="028300 \delcode`\)="029301 \delcode`\[="05B302 \delcode`\]="05D303 \delcode`\.=0
+\mathchardef\sum="1350 \mathchardef\int="1352 \mathchardef\alpha="010B \mathchardef\infty="0231
+\mathchardef\times="2202
+\def\sqrt{\radical"270370 } \def\hat{\mathaccent"705E } \def\vec{\mathaccent"017E }
+\tenrm \hsize=300pt \vsize=500pt \parindent=20pt \baselineskip=12pt \tolerance=10000
+\nulldelimiterspace=1.2pt \scriptspace=0.5pt \delimiterfactor=901 \delimitershortfall=5pt
+\binoppenalty=700 \relpenalty=500
+A formula $a+b=c$ in text, with $x^2$ and $x_1$ and $x_1^2$ and $a^{b^c}$ and ${a\over b}$.
+Then $\sum_{i=1}^n i^2$ and $\displaystyle\sum_{i=1}^n i\int_0^\infty f$ and $\sqrt{x+y}$ and
+$\left({a\over b}\right)$ and $\hat x$, $\vec{xy}$, $\hat a^2$ and $f(x,y)<-1$ and $a\times-b$.
+More: $\mathchoice{D}{T}{S}{SS}^{\mathchoice{D}{T}{S}{SS}}$, $x\mathrel{=}y\mathbin{+}z\mathop{o}\limits^a_b w$,
+$\overline{a+b}\underline{c}$, $a\mkern 18mu b\mskip 9mu plus 3mu c\hskip 2pt d\kern 1pt e$,
+$\vcenter{\hbox{u}\hbox{v}}+\hbox{box}\raise 2pt\hbox{up}$, ${a\atop b}{c\above 1pt d}{e\overwithdelims() f}$,
+$\scriptstyle a+b\scriptscriptstyle c+d\textstyle\nonscript\mskip 5mu e$, $\left[\sqrt{\sqrt{a\over b}}\right.$,
+$a\/b\ c\mathinner{d}e\mathpunct{f}g\mathopen{h}i\mathclose{j}k$, $fi\fam0 fi ff f\hbox{}f$.
+\mathsurround=2pt Surrounded $a$ formula and \hbox{$$} an empty one and a longer $a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r=s+t+u+v+w+x+y+z$ one that breaks.
+\par
+
+\noindent$\left({a\over b}\right)$\par
+\noindent$\hat x$\par
+\noindent$\vec{xy}$\par
+\noindent$\hat a^2$\par
+\noindent$f(x,y)<-1$\par
+\noindent$a\times-b$\par
+\noindent$\mathchoice{D}{T}{S}{SS}^{\mathchoice{D}{T}{S}{SS}}$\par
+\noindent$x\mathrel{=}y\mathbin{+}z\mathop{o}\limits^a_b w$\par
+\noindent$\overline{a+b}\underline{c}$\par
+\noindent$a\mkern 18mu b\mskip 9mu plus 3mu c\hskip 2pt d\kern 1pt e$\par
+\noindent$\vcenter{\hbox{u}\hbox{v}}+\hbox{box}\raise 2pt\hbox{up}$\par
+\noindent${a\atop b}{c\above 1pt d}{e\overwithdelims() f}$\par
+\noindent$\scriptstyle a+b\scriptscriptstyle c+d\textstyle\nonscript\mskip 5mu e$\par
+\noindent$\left[\sqrt{\sqrt{a\over b}}\right.$\par
+\noindent$a\/b\ c\mathinner{d}e\mathpunct{f}g\mathopen{h}i\mathclose{j}k$\par
+\noindent$fi\fam0 fi ff f\hbox{}f$\par
+\noindent$a$\par
+\noindent$a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r=s+t+u+v+w+x+y+z$\par
+\end

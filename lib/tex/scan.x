@@ -109,6 +109,9 @@
 (def %font-params
   (fn (_ t f) (if (int= f 0) (vref 2 ((tx t t-font-ints) get 0)) (tfm-params ((tx t t-fonts) get f)))))
 
+; How many parameters the font numbered F has.
+(def font-param-count (fn (_ t f) (Vector length (%font-params t f))))
+
 ; Parameter N of the font numbered F, 0 for one it does not have.
 (def font-param
   (fn (_ t f n) ((fn (_ ps) (if (int< (Vector length ps) n) 0 (vref (int- n 1) ps))) (%font-params t f))))
@@ -510,7 +513,7 @@
          ((int= (tx t t-chr) 32) (name))
          (#t (do (Bytes put-u8 w (tx t t-chr)) (get-x-token t) (self))))))))
 
-(provide tex/scan get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals
+(provide tex/scan font-param-count get-x-token get-non-blank get-non-blank-non-relax scan-optional-equals
          scan-left-brace scan-keyword scan-internal scan-int scan-char-num scan-eight-bit-int
          scan-dimen scan-normal-dimen scan-glue spec-negate scan-four-bit-int scan-fifteen-bit-int
          scan-font-ident scan-font-dimen font-param

@@ -57,6 +57,11 @@
 (def c-top-bot-mark 110)
 ; The commands of alignments (tex.web 208): c-endv ends a column's template.
 (def c-endv 9) (def c-halign 32) (def c-valign 33) (def c-no-align 34) (def c-omit 63)
+; The commands of math (tex.web 208).
+(def c-delim-num 15) (def c-math-char-num 17) (def c-mskip 28) (def c-mkern 30) (def c-accent 45)
+(def c-math-accent 46) (def c-eq-no 48) (def c-left-right 49) (def c-math-comp 50) (def c-limit-switch 51)
+(def c-above 52) (def c-math-style 53) (def c-math-choice 54) (def c-non-script 55) (def c-vcenter 56)
+(def c-radical 66)
 
 ; In a macro's token list a parameter of its text is the token of command
 ; c-match, the end of that text the token of c-end-match, and parameter N
@@ -321,6 +326,12 @@
 (def d-vsize 4) (def d-max-depth 5) (def g-top-skip 9)
 (def d-split-max-depth 6) (def g-split-top-skip 10) (def i-floating-penalty 42) (def i-holding-inserts 53)
 (def g-tab-skip 11)
+(def i-display-widow-penalty 7) (def i-bin-op-penalty 9) (def i-rel-penalty 10) (def i-pre-display-penalty 11)
+(def i-post-display-penalty 12) (def i-delimiter-factor 18) (def i-fam 44)
+(def d-math-surround 1) (def d-delimiter-shortfall 10) (def d-null-delimiter-space 11) (def d-script-space 12)
+(def d-pre-display-size 13) (def d-display-width 14) (def d-display-indent 15)
+(def g-above-display-skip 3) (def g-below-display-skip 4) (def g-above-display-short-skip 5)
+(def g-below-display-short-skip 6) (def k-every-math 2) (def k-every-display 3)
 
 ; The value of dimension parameter N, and of glue parameter N.
 (def dimen-par (fn (_ t n) (cell-value (vref n (tx t t-dimens)))))
@@ -509,6 +520,12 @@
   c-set-page-dimen c-set-page-int c-mark c-insert c-vadjust t-page i-output-penalty d-vsize
   d-max-depth g-top-skip c-top-bot-mark t-marks d-split-max-depth g-split-top-skip i-floating-penalty
   i-holding-inserts c-endv c-halign c-valign c-no-align c-omit t-aligns t-endv g-tab-skip k-every-cr
+  c-delim-num c-math-char-num c-mskip c-mkern c-accent c-math-accent c-eq-no c-left-right c-math-comp
+  c-limit-switch c-above c-math-style c-math-choice c-non-script c-vcenter c-radical
+  i-display-widow-penalty i-bin-op-penalty i-rel-penalty i-pre-display-penalty i-post-display-penalty
+  i-delimiter-factor i-fam d-math-surround d-delimiter-shortfall d-null-delimiter-space d-script-space
+  d-pre-display-size d-display-width d-display-indent g-above-display-skip g-below-display-skip
+  g-above-display-short-skip g-below-display-short-skip k-every-math k-every-display
   t-cats t-sfs t-ints t-names t-actives t-null-cs t-save t-level t-fonts t-font-count t-cur-font
   t-input t-cmd t-chr t-cs t-tok t-align t-nest t-dvi t-find-font t-font-glue t-par t-done
   tx tx! cell-make cell-level cell-cmd cell-value cell-name cell-code tex-error tex-missing
