@@ -5,7 +5,10 @@ A PDF file is made from the DVI file, and the DVI file is held to TeX by
 02-dvi and the specs after it.  Here the PDF file is read back by x-lang's
 own reader of PDF files and held to the DVI file: each number expected is
 one `dvitype` prints for the fixture, a width `tftopl` prints for the
-font, or a length in the Type 1 file's own segment headers.
+font, or a length in the Type 1 file's own segment headers.  The streams
+are compressed, and the reader undoes that; the three segments of
+cmr10.pfb are 35732 bytes together, which the compressed program is
+less than.
 
 ## a page
 
@@ -24,10 +27,11 @@ written 334 because the first left a third of a thousandth behind.
 (def f (Pdf open (first made) (Bytes length made)))
 (def page (first (Pdf pages f)))
 (def text ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Pdf data f (Pdf lookup f page "Contents"))))
-(write (list (List length (Pdf pages f)) (rest (Pdf lookup f page "MediaBox")) text))
+(write (list (List length (Pdf pages f)) (rest (Pdf lookup f page "MediaBox")) text
+             (first (rest (Pdf lookup f (Pdf lookup f page "Contents") "Filter")))))
 ```
 ---
-    (1 (0 0 612 792) "0.0000152017823785 0 0 0.0000152017823785 72 720 cm\nBT\n/F1 655360 Tf\n1 0 0 1 0 -455111 Tm [<48656c6c6f>-333<0c>-334<41>111<56>] TJ\nET\n")
+    (1 (0 0 612 792) "0.0000152017823785 0 0 0.0000152017823785 72 720 cm\nBT\n/F1 655360 Tf\n1 0 0 1 0 -455111 Tm [<48656c6c6f>-333<0c>-334<41>111<56>] TJ\nET\n" "FlateDecode")
 
 ### the font: its name, the characters the TFM file describes, the width of H as the TFM file has it, what the Type 1 file says of itself, and the program's three lengths, which are the lengths of the file's three segments
 
@@ -46,11 +50,12 @@ written 334 because the first left a third of a thousandth behind.
                    (text (List ref 72 (rest (get font "Widths")))))
              (list (text (get about "FontName")) (get about "Flags") (rest (get about "FontBBox")) (get about "ItalicAngle")
                    (get about "StemV"))
-             (list (get program "Length1") (get program "Length2") (get program "Length3") (get program "Length"))
+             (list (get program "Length1") (get program "Length2") (get program "Length3") (text (get program "Filter"))
+                   (< (get program "Length") 35732))
              (Bytes same? (Bytes sub (Pdf data f program) 0 4287) (Bytes sub (Bytes of-file "resources/type1/cmr10.pfb") 6 4287))))
 ```
 ---
-    (("Type1" "CMR10" 0 127 "750.002") ("CMR10" 4 (-40 -250 1009 750) 0 69) (4287 30900 545 35732) #t)
+    (("Type1" "CMR10" 0 127 "750.002") ("CMR10" 4 (-40 -250 1009 750) 0 69) (4287 30900 545 "FlateDecode" #t) #t)
 
 ## a file
 
