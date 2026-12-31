@@ -178,7 +178,7 @@
                                (self (int+ s 1)))
                              (vref 1 node)))
                           ((int= kind n-penalty) (self (int+ s 1)))
-                          ((if (int= kind n-kern) (int= (vref 2 node) 1) #f)
+                          ((if (int= kind n-math) #t (if (int= kind n-kern) (int= (vref 2 node) 1) #f))
                             (do (sub! 0 (vref 1 node)) (self (int+ s 1))))
                           (#t ())))
                       (vref s v) (node-kind (vref s v)))))
@@ -273,6 +273,9 @@
             (unless (int< 9999 pi) (walk (vref 0 active) () 0 0))))
 
         (def add! (fn (_ k x) (vset! k (int+ (vref k sum) x) sum)))
+        ; Inside a formula a line breaks only at a penalty or a
+        ; discretionary (tex.web 866).
+        (def formula (Vector of #f))
         ; Glue is a break when what is before it is solid: a character, a
         ; box, a rule, a discretionary, or a kern the font made.
         (def solid?
@@ -287,11 +290,11 @@
                 (match
                   ((if (int= kind n-char) #t (int= kind n-ligature)) (add! 0 (%width t node)))
                   ((int= kind n-glue)
-                    (do (when (solid? (vref prev v)) (try-break 0 0 i 0))
+                    (do (when (if (vref 0 formula) #f (solid? (vref prev v))) (try-break 0 0 i 0))
                         (%check-shrinkage t (vref 1 node))
                         (add-glue! sum (vref 1 node))))
                   ((int= kind n-kern)
-                    (do (when (if (int= (vref 2 node) 1) (int= (node-kind (vref (int+ i 1) v)) n-glue) #f)
+                    (do (when (if (vref 0 formula) #f (if (int= (vref 2 node) 1) (int= (node-kind (vref (int+ i 1) v)) n-glue) #f))
                           (try-break 0 0 i 0))
                         (add! 0 (vref 1 node))))
                   ((int= kind n-disc)
@@ -301,6 +304,11 @@
                                 (%widths t pre))))
                          (vref 1 node))
                         (add! 0 (%widths t (vref 3 node)))))
+                  ; A formula's end is a break when glue follows it.
+                  ((int= kind n-math)
+                    (do (vset! 0 (int= (vref 2 node) 0) formula)
+                        (when (if (vref 0 formula) #f (int= (node-kind (vref (int+ i 1) v)) n-glue)) (try-break 0 0 i 0))
+                        (add! 0 (vref 1 node))))
                   ((int= kind n-penalty) (try-break (vref 1 node) 0 i 0))
                   ; An insertion, a mark and \vadjust take no room.
                   ((if (int< 2 kind) (int< kind 6) #f) ())
@@ -371,6 +379,7 @@
             ((fn (_ kind)
                (match ((int= kind n-glue) (self (int+ k 1) next))
                       ((int= kind n-penalty) (self (int+ k 1) next))
+                      ((int= kind n-math) (self (int+ k 1) next))
                       ((if (int= kind n-kern) (int= (vref 2 (vref k v)) 1) #f) (self (int+ k 1) next))
                       (#t k)))
              (node-kind (vref k v))))))
@@ -386,6 +395,7 @@
                 ((int= kind n-glue) (list (right-glue)))
                 ((int= kind n-disc) (pair (disc-node () () ()) (List append (vref 1 q) (list (right-glue)))))
                 ((int= kind n-kern) (list (Vector of n-kern 0 (vref 2 q)) (right-glue)))
+                ((int= kind n-math) (list (Vector of n-math 0 (vref 2 q)) (right-glue)))
                 (#t (list q (right-glue)))))
        (def after (if (int= kind n-disc) (vref 2 q) ()))
        (def nodes

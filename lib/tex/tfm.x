@@ -50,7 +50,8 @@
 (def %program 12)    ; where lig_kern starts in the file
 (def %kerns 13)      ; the kern table, scaled
 (def %params 14)     ; the parameters, scaled, the first at 0
-(def %slots 15)
+(def %exten 15)      ; where exten starts in the file
+(def %slots 16)
 
 ; The byte at I of the buffer B, 0 to 255.
 (def %byte (fn (_ b i) (char->int (str-byte-ref b i))))
@@ -137,6 +138,7 @@
     (vset! %italics (table italics ni) f)
     (vset! %program program f)
     (vset! %kerns (table kerns nk) f)
+    (vset! %exten (int+ kerns (int* 4 nk)) f)
     ; The first parameter, the slant, is a pure ratio and is not scaled
     ; (tex.web 575).
     (vset! %params
@@ -195,6 +197,21 @@
   (fn (_ f c)
     (vref (int>> (%byte(vref %buf f) (int+ 2 (%info f c))) 2) (vref %italics f))))
 
+; Character C's tag: 0 for none, 1 when it has a program of ligatures
+; and kerns, 2 when a larger character follows it in a list, 3 when it
+; is built of pieces; and its remainder, the next in that list or the
+; number of its recipe (tex.web 544).
+(def tfm-tag (fn (_ f c) (int& (%byte (vref %buf f) (int+ 2 (%info f c))) 3)))
+(def tfm-rem (fn (_ f c) (%byte (vref %buf f) (int+ 3 (%info f c)))))
+
+; Recipe N for a character built of pieces: (TOP MID BOT REP), the
+; characters at its top, middle and bottom, 0 for none, and the one
+; repeated between them (tex.web 546).
+(def tfm-exten
+  (fn (_ f n)
+    ((fn (_ b at) (list (%byte b at) (%byte b (int+ at 1)) (%byte b (int+ at 2)) (%byte b (int+ at 3))))
+     (vref %buf f) (int+ (vref %exten f) (int* 4 n)))))
+
 ; What the font's program says of LEFT followed by RIGHT, two characters it
 ; has: nil for nothing, (kern . WIDTH) for space to put between them, or
 ; (lig OP . CHAR) for a ligature step, OP its kind from 0 to 11 (tex.web
@@ -229,4 +246,4 @@
               (int+ base (int* 4 (%byte b (int+ i 3)))))))))
 
 (provide tex/tfm tfm-load tfm-name tfm-check-sum tfm-design-size tfm-size tfm-param tfm-params tfm-params!
-         tfm-char? tfm-width tfm-height tfm-depth tfm-italic tfm-lig-kern)
+         tfm-char? tfm-width tfm-height tfm-depth tfm-italic tfm-lig-kern tfm-tag tfm-rem tfm-exten)

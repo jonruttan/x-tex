@@ -1,0 +1,37 @@
+% tests/fixtures/math-plain.tex -- plain.tex's formulas
+%
+% Roots, sums and integrals, matrices, delimiters of every size, accents,
+% the relations and arrows built of several characters, named functions,
+% dots, braces and arrows over and under formulas, \cases, primes, the
+% marks of footnotes, and the fills made of characters.
+\input plain
+\year=2026 \month=12 \day=30 \time=0
+\hsize=4.5in \vsize=7in
+Plain \TeX\ sets $x^2+y^2=z^2$ and $\sqrt{b^2-4ac}\over 2a$ and $\root 3\of{x+1}$ in a paragraph,
+with $\sum_{k=1}^n k={n(n+1)\over2}$ and $\int_0^\infty e^{-x^2}\,dx$ and $\lim_{n\to\infty}a_n$.
+
+Delimiters: $\left(\matrix{a&b\cr c&d\cr}\right)$, $\pmatrix{1&0\cr0&1\cr}$, $\bigl(\Bigl(\biggl(\Biggl(x\Biggr)\biggr)\Bigr)\bigr)$,
+$\left\{\vbox to 30pt{}\right\}$, $\left\Vert\vbox to 40pt{}\right\uparrow$, $\langle a\mid b\rangle$, $|x|$, $\|y\|$.
+
+Accents and letters: $\hat a$, $\tilde b$, $\bar c$, $\vec d$, $\dot e$, $\ddot f$, $\widehat{xyz}$, $\widetilde{ab}$,
+$\cal A$, ${\bf x}\cdot{\bf y}$, ${\it diff\/}$, $\alpha\beta\gamma\Gamma\Delta$, $\hbar$, $\ell$, $\partial$, $\imath$.
+
+Relations: $a\le b\ne c\ge d\equiv e\sim f\simeq g\cong h\approx i\in j\notin k\subset l\not< m$,
+$f\colon A\to B$, $x\mapsto y$, $A\Longrightarrow B$, $a\hookrightarrow b$, $u\longleftrightarrow v$, $p\iff q$,
+$M\models\phi$, $a\bowtie b$, $x\doteq y$, $m\perp n$, $a\buildrel\rm def\over= b$.
+
+Functions: $\sin\theta\cos\phi$, $\log x$, $\max(a,b)$, $a\bmod b$, $a\equiv b\pmod m$, $n\choose k$, $\gcd(m,n)$.
+
+Dots and spacing: $a_1,\ldots,a_n$, $a_1+\cdots+a_n$, $\vdots$, $\ddots$, $a\,b\>c\;d\!e\quad f\qquad g$,
+$\mathstrut x$, $\phantom{x}y$, $\smash{z}$, $\underbrace{a+b}_c$, $\overbrace{x+y+z}^n$,
+$\overrightarrow{AB}$, $\overleftarrow{CD}$, $\underline{u}$, $\overline{v}$.
+
+Cases: $f(x)=\cases{1&if $x>0$\cr0&otherwise\cr}$, a style $\displaystyle{a\over b}$, scripts
+$x^{y^z}$, $x_{i_j}$, $x'$, $x''^2$, $x^\prime_1$, ${}_1^2X_3^4$, $\scriptstyle s$, $\scriptscriptstyle t$.
+
+Text marks: \dag, \ddag, \S, \P, \copyright, \dots, \lq a\rq, a\footnote\dag{A marked note.} and b\footnote{$^1$}{A numbered one.}
+
+\line{left\dotfill right}
+\line{\rightarrowfill}
+\line{\leftarrowfill\ and \upbracefill\ and \downbracefill}
+\bye

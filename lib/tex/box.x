@@ -76,6 +76,9 @@
 (def rule-node (fn (_ width depth height) (Vector of n-rule width depth height)))
 ; A penalty says how bad a place is to break at; in a box it takes no room.
 (def penalty-node (fn (_ n) (Vector of n-penalty n)))
+; Where a formula begins in a paragraph, and where it ends when AFTER?:
+; WIDTH is \mathsurround (tex.web 147).
+(def math-node (fn (_ width after?) (Vector of n-math width (if after? 1 0))))
 ; An insertion for box NUMBER: LIST is its material, HEIGHT that
 ; material's height and depth together, and DEPTH, TOP-SKIP and COST
 ; \splitmaxdepth, \splittopskip and \floatingpenalty as they were in it
@@ -203,7 +206,7 @@
                              (if (int< h (tfm-height font c)) (tfm-height font c) h)
                              (if (int< d (tfm-depth font c)) (tfm-depth font c) d)))
                      (%font t (vref 1 n)) (vref 2 n)))
-                  ((int= kind n-kern) (self (rest l) (int+ w (vref 1 n)) h d))
+                  ((if (int= kind n-kern) #t (int= kind n-math)) (self (rest l) (int+ w (vref 1 n)) h d))
                   ((int= kind n-glue)
                     (do (%total! (vref 1 n) stretch shrink)
                         (self (rest l) (int+ w (spec-width (vref 1 n))) (%over h n 3) (%over d n 2))))
@@ -447,7 +450,7 @@
                    (dvi-char! d c (tfm-width (%font t f) c))
                    (self (rest l) (int+ at (tfm-width (%font t f) c)) given total))
                  (vref 1 n) (vref 2 n)))
-              ((int= kind n-kern) (self (rest l) (int+ at (vref 1 n)) given total))
+              ((if (int= kind n-kern) #t (int= kind n-math)) (self (rest l) (int+ at (vref 1 n)) given total))
               ((int= kind n-glue)
                 ((fn (_ got)
                    (unless (int= 0 (vref 2 n)) (%hleaders! t box n (first got) at h v s))
@@ -558,4 +561,4 @@
 (provide tex/box n-hlist n-vlist n-rule n-ligature n-glue n-kern n-char node-kind char-node ligature-node
          kern-node glue-spec glue-node leader-node rule-node rule-running box-width box-depth box-height box-shift n-penalty penalty-node null-box
          box-list box-copy box-vtop! hpack vpack ship-out n-disc n-math explicit-kern-node disc-node badness
-         n-ins n-mark n-adjust ins-node mark-node adjust-node box-migrate n-unset box-unset box-set)
+         n-ins n-mark n-adjust ins-node mark-node adjust-node box-migrate n-unset box-unset box-set math-node)
