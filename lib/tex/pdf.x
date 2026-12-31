@@ -1,0 +1,404 @@
+; # x-tex -- Knuth's TeX on x-lang
+;
+; ## lib/tex/pdf.x -- a DVI file as a PDF file
+;
+; @author [Jon Ruttan](jonruttan@gmail.com)
+; @copyright 2026 Jon Ruttan
+; @license MIT No Attribution (MIT-0)
+;
+; TeX's output is its DVI file, and a PDF file is made from that: the
+; DVI commands are obeyed as a printer's driver obeys them, and every
+; character and rule goes where the DVI file puts it.
+;
+; A page's contents are written in the DVI file's own units.  The page
+; begins with a matrix that makes one unit of its space one of the DVI
+; file's, scaled by the magnification, with the origin an inch from the
+; left and the top of the paper; a place is then the whole numbers the
+; DVI file holds, across and up, and a font's size the scaled points of
+; its \font.
+;
+; The characters of a line in one font are one array of strings.  A PDF
+; reader moves by a character's width from the font's table, thousandths
+; of the font's size, where TeX moves by the width in the TFM file; the
+; table here holds the TFM widths to a thousandth of that, and a number
+; between two strings moves the reader to where TeX is whenever the two
+; differ by half a thousandth of the size or more, the space
+; between words included.  The number is a whole one, and what it leaves
+; is kept, so the difference never adds up.
+;
+; The PDF reader's place is counted in millionths of a DVI unit, which
+; takes a word of 64 bits.
+;
+; A font is the Type 1 program of its name, whole, and a file says of
+; each font it uses what tex/type1 reads from the program.  The codes of
+; a string are the font's own, so no encoding is named.
+;
+; Not yet here: compressed streams, a font's part in place of the whole,
+; the Unicode of a character for a reader that copies text, paper other
+; than US Letter, and \special.
+(module tex/pdf)
+
+(import tex/vec vref vset!)
+(import x/codec/bytes)
+(import x/type/err)
+(import x/type/dict)
+(import tex/tfm tfm-load tfm-char? tfm-width tfm-first tfm-last)
+(import tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program)
+(import x/core/doors int+ int- int* int/ int% int< int= str-byte-sub str-byte-len obj-same?)
+
+(def %bad (fn (_ what) (Err raise (lit dvi) (Str8 append "DVI file " what) ())))
+
+; How many commands of the DVI file are obeyed between two collections:
+; the figure tex/state measured for TeX's own commands.
+(def %collect-every 500)
+
+; The paper, in PDF's units of 1/72 inch: US Letter.
+(def %paper-width 612)
+(def %paper-height 792)
+
+; --- numbers -----------------------------------------------------------------
+
+; The fraction NUM/DEN, less than one, to sixteen places.
+(def %fraction
+  (fn (_ num den)
+    ((fn (self r n out) (if (int= n 0) (Str8 append "0." out) (self (int% (int* r 10) den) (int- n 1) (Str8 append out (Str8 str (int/ (int* r 10) den))))))
+     num 16 "")))
+
+; N thousandths as a number: -1500 is -1.5.
+(def %thousandths
+  (fn (_ n)
+    ((fn (_ a)
+       ((fn (_ whole part)
+          (Str8 append (if (int< n 0) "-" "") (Str8 str whole)
+            (match ((int= part 0) "")
+                   ((int= 0 (int% part 100)) (Str8 append "." (Str8 str (int/ part 100))))
+                   ((int= 0 (int% part 10)) (Str8 append "." (if (int< part 100) "0" "") (Str8 str (int/ part 10))))
+                   (#t (Str8 append "." (match ((int< part 10) "00") ((int< part 100) "0") (#t "")) (Str8 str part))))))
+        (int/ a 1000) (int% a 1000)))
+     (if (int< n 0) (int- 0 n) n))))
+
+; A / B to the nearest whole number, B positive.
+(def %nearest
+  (fn (_ a b) (if (int< a 0) (int- 0 (int/ (int+ (int- 0 a) (int/ b 2)) b)) (int/ (int+ a (int/ b 2)) b))))
+
+(def %hex "0123456789abcdef")
+(def %put-hex!
+  (fn (_ w c)
+    (Bytes put-u8 w (Bytes ref (list %hex 0 16) (int/ c 16)))
+    (Bytes put-u8 w (Bytes ref (list %hex 0 16) (int% c 16)))))
+
+; --- the DVI file ------------------------------------------------------------
+
+; The N bytes at AT of the region R as a number, signed when SIGNED?.
+(def %number
+  (fn (_ r at n signed?)
+    ((fn (self i x) (if (int= i n) x (self (int+ i 1) (int+ (int* 256 x) (Bytes ref r (int+ at i))))))
+     1
+     ((fn (_ b) (if (if signed? (int< 127 b) #f) (int- b 256) b)) (Bytes ref r at)))))
+
+; The DVI file DVI, a region, as the bytes of a PDF file, a region.
+; FIND-TFM and FIND-PFB answer the bytes of a font's metric file and of
+; its Type 1 file from the font's name, or nil; PRODUCER names the
+; program in the file.
+(def pdf-of-dvi
+  (fn (_ dvi find-tfm find-pfb producer)
+    (def out (Bytes writer))
+    ; Where each object is in the file, the first at 1, and how many
+    ; objects are promised.
+    (def offsets (Dict make))
+    (def promised (Vector of 3))
+    (def promise! (fn (_) (vset! 0 (int+ 1 (vref 0 promised)) promised) (vref 0 promised)))
+    (def begin! (fn (_ n) (offsets set! n (Bytes size out)) (Bytes put out (Str8 append (Str8 str n) " 0 obj\n"))))
+    (def end! (fn (_) (Bytes put out "endobj\n")))
+    (def object! (fn (_ n text) (begin! n) (Bytes put out text) (Bytes put out "\n") (end!)))
+    ; A stream object N with the entries ENTRIES in its dictionary and
+    ; the bytes of REGIONS.
+    (def stream!
+      (fn (_ n entries regions)
+        (begin! n)
+        (Bytes put out
+          (Str8 append "<< " entries "/Length "
+            (Str8 str ((fn (self l k) (if (null? l) k (self (rest l) (int+ k (Bytes length (first l)))))) regions 0))
+            " >>\nstream\n"))
+        ((fn (each l) (unless (null? l) (do (Bytes put out (first l)) (each (rest l))))) regions)
+        (Bytes put out "\nendstream\n")
+        (end!)))
+
+    (Bytes put out "%PDF-1.4\n%")
+    (Bytes put-u8 out 226) (Bytes put-u8 out 227) (Bytes put-u8 out 207) (Bytes put-u8 out 211)
+    (Bytes put out "\n")
+
+    ; --- fonts ---
+    ; A font of the PDF file by its name: (RESOURCE-NUMBER METRICS), the
+    ; metrics those of the font a thousand points high, and its object's
+    ; number after them once it is written.  And a font of the DVI file by
+    ; its number: (NAME SIZE METRICS-AT-THAT-SIZE).
+    (def named (Vector of ()))
+    (def named-get
+      (fn (_ name)
+        ((fn (self l) (match ((null? l) ()) ((str=? name (first (first l))) (rest (first l))) (#t (self (rest l)))))
+         (vref 0 named))))
+    (def names (Vector of ()))
+    (def numbered (Dict make))
+    (def metrics
+      (fn (_ name size)
+        ((fn (_ file) (if (null? file) (Err raise (lit dvi) "Font metric file not found" name) (tfm-load name file size)))
+         (find-tfm name))))
+    (def font-named
+      (fn (_ name)
+        ((fn (_ got)
+           (if (null? got)
+               ((fn (_ f)
+                  (vset! 0 (pair (pair name f) (vref 0 named)) named)
+                  (vset! 0 (pair name (vref 0 names)) names)
+                  f)
+                (list (int+ 1 ((fn (self l k) (if (null? l) k (self (rest l) (int+ k 1)))) (vref 0 names) 0))
+                      (metrics name 65536000)))
+               got))
+         (named-get name))))
+    (def width-of (fn (_ font c) (%nearest (int* (tfm-width font c) 1000) 65536)))
+
+    ; --- a page ---
+    (def pages (Vector of ()))
+    (def resources (promise!))
+    ; The matrix of a page for the magnification MAG, with NUM and DEN of
+    ; the file's preamble: a unit is NUM/DEN tenths of a micron, and 1/72
+    ; inch is 254000/72 of them.
+    (def matrix
+      (fn (_ num den mag)
+        ((fn (_ scale)
+           (Str8 append scale " 0 0 " scale " 72 " (Str8 str (int- %paper-height 72)) " cm\n"))
+         (%fraction (int* (int* num 72) mag) (int* (int* den 254000) 1000)))))
+
+    (def len (Bytes length dvi))
+    (when (int< len 15) (%bad "is too short"))
+    (unless (int= 247 (Bytes ref dvi 0)) (%bad "does not begin with a preamble"))
+    (unless (int= 2 (Bytes ref dvi 1)) (%bad "is not of the kind TeX writes"))
+    (def cm (matrix (%number dvi 2 4 #f) (%number dvi 6 4 #f) (%number dvi 10 4 #f)))
+    (def comment (str-byte-sub (first dvi) (int+ (first (rest dvi)) 15) (Bytes ref dvi 14)))
+
+    ; The page being written: its contents, and the state of the reader
+    ; of the DVI file and of the reader of the PDF file.
+    (def page (Vector of ()))
+    ; (H V W X Y Z)
+    (def at (Vector of 0 0 0 0 0 0))
+    (def stack (Vector of ()))
+    ; The DVI font current, or nil.
+    (def font (Vector of ()))
+    ; (IN-TEXT? RUN-OPEN? RUN-V RUN-FONT PLACE TF): whether a text
+    ; object is open, and an array of strings in it; the line and the DVI
+    ; font of that array; where the PDF reader is after it, in millionths
+    ; of a unit; and the font and size last selected, (NUMBER . SIZE).
+    (def text (Vector of #f #f 0 () 0 ()))
+    (def put! (fn (_ s) (Bytes put (vref 0 page) s)))
+    (def close-run! (fn (_) (when (vref 1 text) (do (put! ">] TJ\n") (vset! 1 #f text)))))
+    (def close-text! (fn (_) (close-run!) (when (vref 0 text) (do (put! "ET\n") (vset! 0 #f text)))))
+
+    ; Character C of the current font is set where the DVI reader is.
+    (def char!
+      (fn (_ c)
+        (def f (vref 0 font))
+        (when (null? f) (%bad "sets a character before it selects a font"))
+        (def pdf-font (font-named (first f)))
+        (def size (first (rest f)))
+        (unless (vref 0 text) (do (put! "BT\n") (vset! 0 #t text)))
+        (match
+          ((if (vref 1 text) (if (int= (vref 2 text) (vref 1 at)) (obj-same? (vref 3 text) f) #f) #f)
+            ; The same line and font: the reader is moved when it is not
+            ; where TeX is.
+            ((fn (_ a)
+               (unless (int= a 0)
+                 (do (put! (Str8 append ">" (Str8 str a) "<"))
+                     (vset! 4 (int- (vref 4 text) (int* (int* a size) 1000)) text))))
+             (%nearest (int- (vref 4 text) (int* (vref 0 at) 1000000)) (int* size 1000))))
+          (#t
+            (do (close-run!)
+                ((fn (_ tf)
+                   (unless (if (null? tf) #f (if (int= (first tf) (first pdf-font)) (int= (rest tf) size) #f))
+                     (do (put! (Str8 append "/F" (Str8 str (first pdf-font)) " " (Str8 str size) " Tf\n"))
+                         (vset! 5 (pair (first pdf-font) size) text))))
+                 (vref 5 text))
+                (put! (Str8 append "1 0 0 1 " (Str8 str (vref 0 at)) " " (Str8 str (int- 0 (vref 1 at))) " Tm [<"))
+                (vset! 1 #t text)
+                (vset! 2 (vref 1 at) text)
+                (vset! 3 f text)
+                (vset! 4 (int* (vref 0 at) 1000000) text))))
+        (%put-hex! (vref 0 page) c)
+        (vset! 4 (int+ (vref 4 text) (int* (width-of (first (rest pdf-font)) c) size)) text)))
+
+    ; A rule HIGH by WIDE with its lower left corner where the DVI reader
+    ; is, when it has any size.
+    (def rule!
+      (fn (_ high wide)
+        (when (if (int< 0 high) (int< 0 wide) #f)
+          (do (close-text!)
+              (put! (Str8 append (Str8 str (vref 0 at)) " " (Str8 str (int- 0 (vref 1 at))) " " (Str8 str wide) " "
+                                 (Str8 str high) " re f\n"))))))
+
+    (def end-page!
+      (fn (_)
+        (close-text!)
+        ((fn (_ contents number)
+           (stream! contents "" (list (Bytes of cm) (Bytes written (vref 0 page))))
+           (object! number
+             (Str8 append "<< /Type /Page /Parent 2 0 R /Resources " (Str8 str resources) " 0 R /Contents "
+                          (Str8 str contents) " 0 R >>"))
+           (vset! 0 (pair number (vref 0 pages)) pages))
+         (promise!) (promise!))))
+
+    ; A font of the DVI file is defined, its number N; I is where the last
+    ; byte of that number is.  The answer is where the next command is.
+    (def define-font!
+      (fn (_ n i)
+        ((fn (_ size area name)
+           (when (null? (numbered get n))
+             ((fn (_ name) (numbered set! n (list name size (metrics name size))))
+              (str-byte-sub (first dvi) (int+ (first (rest dvi)) (int+ (int+ i 15) area)) name)))
+           (int+ (int+ (int+ i 15) area) name))
+         (%number dvi (int+ i 5) 4 #f) (Bytes ref dvi (int+ i 13)) (Bytes ref dvi (int+ i 14)))))
+
+    (def move! (fn (_ k by) (vset! k (int+ (vref k at) by) at)))
+
+    ; x frees nothing until it is asked to, so the converter asks as a run
+    ; of TeX does (tex/state), and as often: a command of the DVI file
+    ; leaves behind it what a command of TeX's does.
+    (def work (Vector of 0))
+    (def tick!
+      (fn (_)
+        (match ((int< (vref 0 work) %collect-every) (vset! 0 (int+ 1 (vref 0 work)) work))
+               (#t (do (vset! 0 0 work) (Heap collect))))))
+
+    ; The commands from I to the postamble (dvitype's reading of them).
+    ((fn (self i)
+       (when (not (int< i len)) (%bad "has no postamble"))
+       (tick!)
+       ((fn (_ op)
+          ; The parameter of N bytes after the command.
+          (def arg (fn (_ n signed?) (%number dvi (int+ i 1) n signed?)))
+          (match
+            ((int< op 128) (do (char! op) (move! 0 (tfm-width (first (rest (rest (vref 0 font)))) op)) (self (int+ i 1))))
+            ((int< op 132)
+              ((fn (_ c) (char! c) (move! 0 (tfm-width (first (rest (rest (vref 0 font)))) c)) (self (int+ (int+ i 2) (int- op 128))))
+               (arg (int- op 127) #f)))
+            ((int= op 132) (do (rule! (arg 4 #t) (%number dvi (int+ i 5) 4 #t)) (move! 0 (%number dvi (int+ i 5) 4 #t)) (self (int+ i 9))))
+            ((int< op 137) (do (char! (arg (int- op 132) #f)) (self (int+ (int+ i 2) (int- op 133)))))
+            ((int= op 137) (do (rule! (arg 4 #t) (%number dvi (int+ i 5) 4 #t)) (self (int+ i 9))))
+            ((int= op 138) (self (int+ i 1)))
+            ((int= op 139)
+              (do (vset! 0 (Bytes writer) page)
+                  ((fn (zero k) (when (int< k 6) (do (vset! k 0 at) (zero (int+ k 1))))) 0)
+                  (vset! 0 () stack)
+                  (vset! 0 () font)
+                  (vset! 5 () text)
+                  (self (int+ i 45))))
+            ((int= op 140) (do (end-page!) (self (int+ i 1))))
+            ((int= op 141)
+              (do (vset! 0 (pair (list (vref 0 at) (vref 1 at) (vref 2 at) (vref 3 at) (vref 4 at) (vref 5 at)) (vref 0 stack)) stack)
+                  (self (int+ i 1))))
+            ((int= op 142)
+              (do (when (null? (vref 0 stack)) (%bad "pops what it did not push"))
+                  ((fn (each l k) (unless (null? l) (do (vset! k (first l) at) (each (rest l) (int+ k 1))))) (first (vref 0 stack)) 0)
+                  (vset! 0 (rest (vref 0 stack)) stack)
+                  (self (int+ i 1))))
+            ((int< op 147) (do (move! 0 (arg (int- op 142) #t)) (self (int+ (int+ i 1) (int- op 142)))))
+            ((int= op 147) (do (move! 0 (vref 2 at)) (self (int+ i 1))))
+            ((int< op 152) (do (vset! 2 (arg (int- op 147) #t) at) (move! 0 (vref 2 at)) (self (int+ (int+ i 1) (int- op 147)))))
+            ((int= op 152) (do (move! 0 (vref 3 at)) (self (int+ i 1))))
+            ((int< op 157) (do (vset! 3 (arg (int- op 152) #t) at) (move! 0 (vref 3 at)) (self (int+ (int+ i 1) (int- op 152)))))
+            ((int< op 161) (do (move! 1 (arg (int- op 156) #t)) (self (int+ (int+ i 1) (int- op 156)))))
+            ((int= op 161) (do (move! 1 (vref 4 at)) (self (int+ i 1))))
+            ((int< op 166) (do (vset! 4 (arg (int- op 161) #t) at) (move! 1 (vref 4 at)) (self (int+ (int+ i 1) (int- op 161)))))
+            ((int= op 166) (do (move! 1 (vref 5 at)) (self (int+ i 1))))
+            ((int< op 171) (do (vset! 5 (arg (int- op 166) #t) at) (move! 1 (vref 5 at)) (self (int+ (int+ i 1) (int- op 166)))))
+            ((int< op 239)
+              ((fn (_ n)
+                 ((fn (_ f) (when (null? f) (%bad "selects a font it does not define")) (vset! 0 f font)) (numbered get n))
+                 (self (int+ (int+ i 1) (if (int< op 235) 0 (int- op 234)))))
+               (if (int< op 235) (int- op 171) (arg (int- op 234) #f))))
+            ; \special has no meaning here yet.
+            ((int< op 243) (self (int+ (int+ (int+ i 1) (int- op 238)) (arg (int- op 238) #f))))
+            ((int< op 247) (self (define-font! (arg (int- op 242) #f) (int+ i (int- op 242)))))
+            ((int= op 247) (self (int+ (int+ i 15) (Bytes ref dvi (int+ i 14)))))
+            ((int= op 248) ())
+            (#t (%bad "holds a command that is none"))))
+        (Bytes ref dvi i)))
+     0)
+
+    ; --- what the pages share ---
+    ((fn (each l)
+       (unless (null? l)
+         (do ((fn (_ name f)
+                ((fn (_ file)
+                   (when (null? file) (Err raise (lit dvi) "No Type 1 file for the font" name))
+                   ((fn (_ t1 dict descriptor program font)
+                      ((fn (_ parts)
+                         (stream! program
+                           (Str8 append "/Length1 " (Str8 str (first parts)) " /Length2 " (Str8 str (first (rest parts)))
+                                        " /Length3 " (Str8 str (first (rest (rest parts)))) " ")
+                           (rest (rest (rest parts)))))
+                       (type1-program t1))
+                      ; Flags: a font of symbols, bit 3, since its codes are
+                      ; its own; bit 1 for one of a fixed pitch, bit 7 for an
+                      ; italic one.  PDF asks for an ascent, a descent and
+                      ; a capital's height, which a Type 1 file does not
+                      ; say: the bounding box's top and bottom stand for
+                      ; them.
+                      ((fn (_ box)
+                         (object! descriptor
+                           (Str8 append "<< /Type /FontDescriptor /FontName /" (type1-name t1) " /Flags "
+                             (Str8 str (int+ 4 (int+ (if (type1-fixed? t1) 1 0) (if (str=? (type1-italic t1) "0") 0 64))))
+                             " /FontBBox [" (Str8 join " " box) "] /ItalicAngle " (type1-italic t1) " /Ascent "
+                             (first (rest (rest (rest box)))) " /Descent " (first (rest box)) " /CapHeight "
+                             (first (rest (rest (rest box)))) " /StemV " (if (null? (type1-stem t1)) "0" (type1-stem t1))
+                             " /FontFile " (Str8 str program) " 0 R >>")))
+                       (type1-bbox t1))
+                      (object! dict
+                        (Str8 append "<< /Type /Font /Subtype /Type1 /BaseFont /" (type1-name t1) " /FirstChar "
+                          (Str8 str (tfm-first font)) " /LastChar " (Str8 str (tfm-last font)) " /Widths ["
+                          (Str8 join " "
+                            ((fn (self c)
+                               (if (int< (tfm-last font) c) ()
+                                   (pair (if (tfm-char? font c) (%thousandths (width-of font c)) "0") (self (int+ c 1)))))
+                             (tfm-first font)))
+                          "] /FontDescriptor " (Str8 str descriptor) " 0 R >>"))
+                      (%set-rest! (rest f) (list dict)))
+                    (type1-load name file) (promise!) (promise!) (promise!) (first (rest f))))
+                 (find-pfb name)))
+              (first l) (named-get (first l)))
+             (each (rest l)))))
+     (List reverse (vref 0 names)))
+    (object! resources
+      (Str8 append "<< /Font << "
+        (Str8 join " "
+          (List map
+            (fn (_ name) ((fn (_ f) (Str8 append "/F" (Str8 str (first f)) " " (Str8 str (first (rest (rest f)))) " 0 R")) (named-get name)))
+            (List reverse (vref 0 names))))
+        " >> /ProcSet [/PDF /Text] >>"))
+    (object! 2
+      (Str8 append "<< /Type /Pages /Kids ["
+        (Str8 join " " (List map (fn (_ n) (Str8 append (Str8 str n) " 0 R")) (List reverse (vref 0 pages))))
+        "] /Count " (Str8 str ((fn (self l k) (if (null? l) k (self (rest l) (int+ k 1)))) (vref 0 pages) 0))
+        " /MediaBox [0 0 " (Str8 str %paper-width) " " (Str8 str %paper-height) "] >>"))
+    (object! 1 "<< /Type /Catalog /Pages 2 0 R >>")
+    ; The preamble's comment says when TeX ran: " TeX output
+    ; 2026.12.30:0000" is D:20261230000000.
+    (object! 3
+      (Str8 append "<< /Producer (" producer ") /Creator (TeX)"
+        (if (if (int= 27 (str-byte-len comment)) (str=? " TeX output " (str-byte-sub comment 0 12)) #f)
+            (Str8 append " /CreationDate (D:" (str-byte-sub comment 12 4) (str-byte-sub comment 17 2) (str-byte-sub comment 20 2)
+                         (str-byte-sub comment 23 4) "00)")
+            "")
+        " >>"))
+
+    ; --- the cross-reference and the trailer ---
+    ((fn (_ start total)
+       (def ten (fn (_ n) ((fn (_ s) (Str8 append (str-byte-sub "0000000000" 0 (int- 10 (str-byte-len s))) s)) (Str8 str n))))
+       (Bytes put out (Str8 append "xref\n0 " (Str8 str (int+ 1 total)) "\n0000000000 65535 f \n"))
+       ((fn (each n) (unless (int< total n) (do (Bytes put out (Str8 append (ten (offsets get n)) " 00000 n \n")) (each (int+ n 1))))) 1)
+       (Bytes put out
+         (Str8 append "trailer\n<< /Size " (Str8 str (int+ 1 total)) " /Root 1 0 R /Info 3 0 R >>\nstartxref\n" (Str8 str start)
+                      "\n%%EOF\n")))
+     (Bytes size out) (vref 0 promised))
+    (Bytes written out)))
+
+(provide tex/pdf pdf-of-dvi)

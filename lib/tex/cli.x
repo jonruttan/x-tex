@@ -7,11 +7,14 @@
 ; @license MIT No Attribution (MIT-0)
 ;
 ;   x -l tex -- FILE          FILE.tex set, and its pages written to FILE.dvi
+;   x -l tex -- --pdf FILE    and to FILE.pdf in its place
 ;
 ; The run is IniTeX's: it starts with TeX's primitives and no format, as
 ; `tex -ini` does.  The DVI file is written here, under the input's name,
 ; when a page is shipped.  A font's metrics are looked for beside the
-; input, then here, then among those the bundle carries.
+; input, then here, then among those the bundle carries.  A PDF file is
+; made from the DVI file (tex/pdf), with the outlines of the fonts the
+; bundle carries.
 
 (module tex/cli)
 
@@ -23,6 +26,7 @@
 (import x/codec/bytes)
 (import tex/mouth line-source string-source input-file! line-number input-close!)
 (import tex/build tex-new tex-run!)
+(import tex/pdf pdf-of-dvi)
 (import tex/vec vref vset!)
 (import x/core/doors int+ int= int< char->int str-byte-ref str-byte-len str-byte-sub)
 
@@ -30,8 +34,9 @@
 
 (def tex-options
   (Opts declare "x -l tex --" "[OPTIONS] FILE"
-    "Set FILE with TeX and write its pages to a DVI file of the same name here.\nFILE is given .tex when it has no ending.  The run starts with TeX's primitives and no format, as tex -ini does."
-    (list (Opts flag "-V" "--version" "Print the version and exit")
+    "Set FILE with TeX and write its pages to a DVI file of the same name here.\nFILE is given .tex when it has no ending.  The run starts with TeX's primitives and no format, as tex -ini does.\nWith --pdf the pages are written to a PDF file in place of the DVI file."
+    (list (Opts flag "-p" "--pdf" "Write a PDF file, not a DVI file")
+          (Opts flag "-V" "--version" "Print the version and exit")
           (Opts flag "-h" "--help" "Print this help and exit"))
     (pair (lit help) #f)))
 
@@ -50,16 +55,28 @@
   (fn (_ leaf)
     ((fn (_ parts) (if (null? (rest parts)) leaf (Str8 join "." (List init parts)))) (Str8 split "." leaf))))
 
-; The function that answers a font's TFM bytes from its name: the file
-; NAME.tfm in the first of FOLDERS that has it, or nil.
-(def tex-font-finder
-  (fn (_ folders)
+; The function that answers a font's file from its name: the file NAME
+; with ENDING in the first of FOLDERS that has it, or nil.
+(def %finder
+  (fn (_ folders ending)
     (fn (_ name)
       ((fn (self l)
          (match ((null? l) ())
-                ((%file? (Str8 append (first l) name ".tfm")) (Bytes of-file (Str8 append (first l) name ".tfm")))
+                ((%file? (Str8 append (first l) name ending)) (Bytes of-file (Str8 append (first l) name ending)))
                 (#t (self (rest l)))))
        folders))))
+
+; The function that answers a font's TFM bytes from its name, looked
+; for in FOLDERS.
+(def tex-font-finder (fn (_ folders) (%finder folders ".tfm")))
+
+; And the one that answers its Type 1 file: beside FOLDERS' metric
+; files, or among the outlines the bundle carries.
+(def tex-outline-finder
+  (fn (_ folders)
+    (%finder ((fn (_ root) (List append folders (if (null? root) () (list (Str8 append root "/resources/type1/")))))
+              (guard (e ()) (Bundle root "tex")))
+             ".pfb")))
 
 ; The folders a font is looked for in after FOLDERS: here, then the
 ; bundle's own.
@@ -166,6 +183,16 @@
     (match ((tex-file path (%font-folders path) date (fn (_ r) (Bytes put w r)) (fn (_ kind s) ())) (Bytes written w))
            (#t ()))))
 
+; The PDF file made from the DVI file TeX writes for the file at PATH on
+; DATE: a region, or nil when no page was shipped.
+(def tex-pdf
+  (fn (_ path date)
+    ((fn (_ dvi)
+       (if (null? dvi) ()
+           (pdf-of-dvi dvi (tex-font-finder (%font-folders path)) (tex-outline-finder (%font-folders path))
+                       (Str8 append "x-tex " tex-version))))
+     (tex-dvi path date))))
+
 ; And for the string TEXT, its lines read as a file's are.  A file it
 ; inputs is looked for here, then in the bundle.
 (def tex-text
@@ -202,10 +229,13 @@
       ((match ((null? files) #t) (#t (not (null? (rest files))))) (do (%say 2 (Opts usage tex-options)) 2))
       (#t
         ((fn (_ path)
-           (def out (Str8 append (%stem (%leaf path)) ".dvi"))
+           (def pdf? (Opts on? opts "-p"))
+           (def out (Str8 append (%stem (%leaf path)) (if pdf? ".pdf" ".dvi")))
+           ; The DVI file is kept here when a PDF file is made from it.
+           (def kept (Bytes writer))
            ; (FD . BYTES): the DVI file once it is open, and how much is in it.
            (def file (pair -1 0))
-           (def sink
+           (def write
              (fn (_ r)
                (when (< (first file) 0)
                  (do (%set-first! file (File open out (list (lit wronly) (lit creat) (lit trunc)) 420))
@@ -215,11 +245,15 @@
                     (Err raise (lit io) "I can't write on file" out)))
                 (Bytes copy r))
                (%set-rest! file (+ (rest file) (Bytes length r)))))
+           (def sink (if pdf? (fn (_ r) (Bytes put kept r)) write))
            (def terminal (tex-terminal (fn (_ s) (%say 1 s))))
            (guard (e (do (terminal (lit end) "")
                          (%say 2 (Str8 append (if (Err err? e) (e msg) "x-tex: the run failed") "\n"))
                          1))
              ((fn (_ pages?)
+                (when (if pdf? pages? #f)
+                  (write (pdf-of-dvi (Bytes written kept) (tex-font-finder (%font-folders path))
+                                     (tex-outline-finder (%font-folders path)) (Str8 append "x-tex " tex-version))))
                 (unless (< (first file) 0) (File close (first file)))
                 (terminal (lit end) "")
                 (%say 1 (if pages? (Str8 append "Output written on " out " (" (Str8 str (rest file)) " bytes).\n")
@@ -230,5 +264,5 @@
              (Str8 append (first files) ".tex")
              (first files)))))))
 
-(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-text tex-said tex-font-finder
-         tex-input-opener tex-terminal)
+(provide tex/cli tex-version tex-options tex-main tex-file tex-dvi tex-pdf tex-text tex-said tex-font-finder
+         tex-outline-finder tex-input-opener tex-terminal)

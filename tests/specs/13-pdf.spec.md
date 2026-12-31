@@ -1,0 +1,124 @@
+# The PDF file
+# @weight 1
+
+A PDF file is made from the DVI file, and the DVI file is held to TeX by
+02-dvi and the specs after it.  Here the PDF file is read back by x-lang's
+own reader of PDF files and held to the DVI file: each number expected is
+one `dvitype` prints for the fixture, a width `tftopl` prints for the
+font, or a length in the Type 1 file's own segment headers.
+
+## a page
+
+### a line of text: the matrix that makes a unit a scaled point and puts the origin an inch in, the font at its size, and one array for the line, the spaces between words and the kern numbers between its strings
+
+The DVI file sets `Hello`, moves right 218453, sets the ligature fi, moves
+right 218453, sets `A`, moves right -72819 and sets `V`, all 455111 down,
+in cmr10 at 655360.  A thousandth of the font's size is 655.36 units, so
+the moves are 333.33, 333.33 and -111.11 thousandths; the second is
+written 334 because the first left a third of a thousandth behind.
+
+```tex
+(import x/codec/pdf)
+(import x/core/doors str-byte-sub)
+(def made (Bytes copy (tex-pdf "tests/fixtures/hello.tex" ())))
+(def f (Pdf open (first made) (Bytes length made)))
+(def page (first (Pdf pages f)))
+(def text ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Pdf data f (Pdf lookup f page "Contents"))))
+(write (list (List length (Pdf pages f)) (rest (Pdf lookup f page "MediaBox")) text))
+```
+---
+    (1 (0 0 612 792) "0.0000152017823785 0 0 0.0000152017823785 72 720 cm\nBT\n/F1 655360 Tf\n1 0 0 1 0 -455111 Tm [<48656c6c6f>-333<0c>-334<41>111<56>] TJ\nET\n")
+
+### the font: its name, the characters the TFM file describes, the width of H as the TFM file has it, what the Type 1 file says of itself, and the program's three lengths, which are the lengths of the file's three segments
+
+```tex
+(import x/codec/pdf)
+(def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/hello.dvi") (tex-font-finder (list "resources/tfm/"))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex")))
+(def f (Pdf open (first made) (Bytes length made)))
+(def font (Pdf lookup f (Pdf lookup f (Pdf lookup f (first (Pdf pages f)) "Resources") "Font") "F1"))
+(def about (Pdf lookup f font "FontDescriptor"))
+(def program (Pdf lookup f about "FontFile"))
+; A name's or a real number's text.
+(def text (fn (_ x) (first (rest x))))
+(def get (fn (_ x key) (Pdf lookup f x key)))
+(write (list (list (text (get font "Subtype")) (text (get font "BaseFont")) (get font "FirstChar") (get font "LastChar")
+                   (text (List ref 72 (rest (get font "Widths")))))
+             (list (text (get about "FontName")) (get about "Flags") (rest (get about "FontBBox")) (get about "ItalicAngle")
+                   (get about "StemV"))
+             (list (get program "Length1") (get program "Length2") (get program "Length3") (get program "Length"))
+             (Bytes same? (Bytes sub (Pdf data f program) 0 4287) (Bytes sub (Bytes of-file "resources/type1/cmr10.pfb") 6 4287))))
+```
+---
+    (("Type1" "CMR10" 0 127 "750.002") ("CMR10" 4 (-40 -250 1009 750) 0 69) (4287 30900 545 35732) #t)
+
+## a file
+
+### two sizes of one font are one font of the PDF file, selected at each size; a page for each page of the DVI file; an italic font beside an upright one
+
+`dvitype` counts 2 pages in boxes.dvi, with cmr10 at 655360 and at
+1310720, and 14 pages in pages.dvi, with cmr10 and cmti10.
+
+```tex
+(import x/codec/pdf)
+(def open
+  (fn (_ name)
+    ((fn (_ made) (Pdf open (first made) (Bytes length made)))
+     (Bytes copy (pdf-of-dvi (Bytes of-file (Str8 append "tests/fixtures/" name ".dvi")) (tex-font-finder (list "resources/tfm/"))
+                             (tex-outline-finder (list "resources/type1/")) "x-tex")))))
+(def fonts
+  (fn (_ f)
+    (List map (fn (_ entry) (list (first entry) (first (rest (Pdf lookup f (rest entry) "BaseFont")))
+                                  (Pdf lookup f (Pdf lookup f (rest entry) "FontDescriptor") "Flags")))
+              (rest (Pdf lookup f (Pdf lookup f (first (Pdf pages f)) "Resources") "Font")))))
+(def sizes
+  (fn (_ f page)
+    ((fn (self l last out)
+       (match ((null? l) (List reverse out))
+              ((equal? (first l) (list (lit op) "Tf")) (self (rest l) () (pair last out)))
+              (#t (self (rest l) (first l) out))))
+     ((fn (_ r) (Pdf read (first r) (first (rest r)) (first (rest (rest r))))) (Pdf data f (Pdf lookup f page "Contents")))
+     () ())))
+(def boxes (open "boxes"))
+(def pages (open "pages"))
+(write (list (list (List length (Pdf pages boxes)) (fonts boxes) (sizes boxes (first (Pdf pages boxes))))
+             (list (List length (Pdf pages pages)) (fonts pages))))
+```
+---
+    ((2 (("F1" "CMR10" 4)) (655360 1310720 655360)) (14 (("F1" "CMR10" 4) ("F2" "CMTI10" 68))))
+
+### a rule is a rectangle filled, its lower left corner where the DVI file's reader is
+
+Page 10 of vbox.dvi moves 131072 down and puts a rule 131072 high and
+819202 wide; down is the negative of up.
+
+```tex
+(import x/codec/pdf)
+(def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/vbox.dvi") (tex-font-finder (list "resources/tfm/"))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex")))
+(def f (Pdf open (first made) (Bytes length made)))
+(def rules
+  (fn (_ page)
+    ((fn (self l held out)
+       (match ((null? l) (List reverse out))
+              ((equal? (first l) (list (lit op) "re")) (self (rest l) () (pair (List reverse held) out)))
+              ((pair? (first l)) (self (rest l) () out))
+              (#t (self (rest l) (pair (first l) held) out))))
+     ((fn (_ r) (Pdf read (first r) (first (rest r)) (first (rest (rest r))))) (Pdf data f (Pdf lookup f page "Contents")))
+     () ())))
+(write (list (List length (Pdf pages f)) (rules (List ref 9 (Pdf pages f)))))
+```
+---
+    (41 ((0 -131072 819202 131072)))
+
+## what cannot be made
+
+### a font with no Type 1 file, and bytes that are no DVI file
+
+```tex
+(def run (fn (_ dvi) (guard (e (list (e msg) (e data)))
+  (pdf-of-dvi dvi (tex-font-finder (list "resources/tfm/")) (fn (_ name) ()) "x-tex"))))
+(write (list (run (Bytes of-file "tests/fixtures/hello.dvi")) (run (Bytes of "not a DVI file at all"))))
+```
+---
+    (("No Type 1 file for the font" "cmr10") ("DVI file does not begin with a preamble" ()))
