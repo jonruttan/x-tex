@@ -166,6 +166,9 @@
 
 ; The font's parameters, a vector with the first at 0, and the font given
 ; another vector of them: TeX lets the font loaded last grow more.
+; The first and the last character the file describes.
+(def tfm-first (fn (_ f) (vref %first f)))
+(def tfm-last (fn (_ f) (vref %last f)))
 (def tfm-params (fn (_ f) (vref %params f)))
 (def tfm-params! (fn (_ f ps) (vset! %params ps f)))
 
@@ -246,4 +249,5 @@
               (int+ base (int* 4 (%byte b (int+ i 3)))))))))
 
 (provide tex/tfm tfm-load tfm-name tfm-check-sum tfm-design-size tfm-size tfm-param tfm-params tfm-params!
-         tfm-char? tfm-width tfm-height tfm-depth tfm-italic tfm-lig-kern tfm-tag tfm-rem tfm-exten)
+         tfm-char? tfm-width tfm-height tfm-depth tfm-italic tfm-lig-kern tfm-tag tfm-rem tfm-exten tfm-first
+         tfm-last)
