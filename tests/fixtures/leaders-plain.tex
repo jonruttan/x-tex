@@ -1,0 +1,22 @@
+\input plain
+\year=2026 \month=12 \day=30 \time=0
+\hsize=4in \vsize=3in
+\def\entry#1#2{\line{#1\leaders\hbox to 1em{\hss.\hss}\hfil #2}}
+\centerline{\bf Contents}\medskip
+\entry{The first chapter}{1}
+\entry{A second, with a longer name}{17}
+\entry{The third}{123}
+\medskip
+\line{Signed \hrulefill\ and dated \hrulefill}
+\medskip
+A paragraph with leaders in it \leaders\hbox to 1em{\hss.\hss}\hskip 2in plus 1in which may be
+broken at them as at any other glue, and so they end one line. Here are more of them
+\leaders\hrule height 2pt\hskip 1in and \xleaders\hbox to 2em{\hss*\hss}\hskip 1.3in and the
+paragraph goes on after them to its end.\hrulefill\par
+\leaders\vbox to 12pt{\vss\centerline{\tenrm* * *}\vss}\vfil
+\centerline{above the foot}
+\eject
+\line{\it A second page\hfil}
+\cleaders\vbox to 20pt{\vfil\hrule width 1in\vfil}\vskip 1in plus 1fil
+\line{\hfil\tenit the end}
+\bye

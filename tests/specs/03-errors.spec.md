@@ -277,6 +277,20 @@ was met on.
 ---
     ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1")
 
+## leaders
+
+### leaders followed by glue of the other direction, by no box or rule, and by what is not glue
+
+```tex
+(def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
+(write (list (run "\\hbox{\\leaders\\hbox{a}\\vskip 1pt}")
+             (run "\\hbox{\\leaders x}")
+             (run "\\vbox{\\leaders\\vrule\\hskip 1pt}")
+             (run "\\vbox{\\cleaders\\hbox{}\\penalty 0}")))
+```
+---
+    ("! Leaders not followed by proper glue.\nl.1" "! A <box> was supposed to be here.\nl.1" "! Leaders not followed by proper glue.\nl.1" "! Leaders not followed by proper glue.\nl.1")
+
 ## paragraphs
 
 ### glue that shrinks without limit, a discretionary that holds glue, lines counted below none, a pattern given twice, patterns after a paragraph is hyphenated, and a language that changes in a paragraph

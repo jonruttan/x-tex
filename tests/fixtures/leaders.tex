@@ -1,0 +1,31 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=2026 \month=12 \day=30 \time=0
+\font\rm=cmr10 \rm \baselineskip=12pt \parindent=10pt \hsize=200pt \parfillskip=0pt plus 1fil
+\def\dots{\hbox to 7pt{\hskip 0pt plus 1fil.\hskip 0pt plus 1fil}}
+\shipout\vbox{
+  \hbox to\hsize{Contents\leaders\dots\hfil 1}
+  \hbox to\hsize{A longer entry\leaders\dots\hfil 23}
+  \hbox to\hsize{Centred\cleaders\dots\hfil 4}
+  \hbox to\hsize{Spread\xleaders\dots\hfil 5}
+  \hbox to\hsize{Rule\leaders\hrule\hfil 6}
+  \hbox to\hsize{Thick rule\leaders\hrule height 3pt depth 1pt\hskip 20pt plus 1fil 7}
+  \hbox to\hsize{Upright\leaders\vrule width 2pt\hfil 8}
+  \hbox to\hsize{Fixed\leaders\dots\hskip 50pt after\hfil}
+  \hbox to\hsize{Shrunk\leaders\dots\hskip 150pt minus 100pt after the glue has shrunk a way}
+  \hbox to\hsize{Raised\leaders\hbox{\raise 2pt\dots}\hfil and\leaders\copy0\hfil void}
+  \setbox1\hbox to 9pt{\hskip 0pt plus 1fil x\hskip 0pt plus 1fil}
+  \hbox to\hsize{A register\leaders\copy1\hfil then\cleaders\box1\hfil end}
+  \hbox to\hsize{Too wide\leaders\hbox to 300pt{}\hfil for it}
+  \hbox to\hsize{Tall\leaders\hbox{\vrule height 15pt depth 5pt width 1pt \kern 4pt}\hfil leaders}
+  \hbox{A paragraph in a box: \vbox{\hsize=120pt \noindent left\leaders\dots\hfil right, and more
+    words to make a second line of it\leaders\hrule\hfill\hbox{}}}
+  \hbox to\hsize{\vrule\vbox to 60pt{\hsize=30pt \hrule \leaders\vbox to 9pt{\vskip 0pt plus 1fil\hbox{v}\vskip 0pt plus 1fil}\vfil \hrule}%
+    \vbox to 60pt{\hbox{c}\cleaders\vbox to 9pt{\vskip 0pt plus 1fil\hbox{v}\vskip 0pt plus 1fil}\vfil \hbox{c}}%
+    \vbox to 60pt{\hbox{x}\xleaders\vbox to 9pt{\vskip 0pt plus 1fil\hbox{v}\vskip 0pt plus 1fil}\vfil \hbox{x}}%
+    \vbox to 60pt{\hbox{rule}\leaders\vrule\vfil \hbox{rule}}%
+    \vbox to 60pt{\hbox{wide}\leaders\vrule width 5pt\vskip 10pt plus 1fil \hbox{wide}}%
+    \vbox to 60pt{\hbox{row}\leaders\hbox to 20pt{\leaders\dots\hfil}\vfil \hbox{row}}%
+    \vbox to 60pt{\hbox{moved}\leaders\vbox{\moveright 3pt\hbox{m}\kern 2pt}\vfil \hbox{moved}}\vrule}
+  \hbox to\hsize{\kern-20pt before the edge\leaders\dots\hfil\unskip\leaders\dots\hskip 30pt gone}
+}
+\end
