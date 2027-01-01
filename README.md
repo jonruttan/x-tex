@@ -28,7 +28,7 @@ none, when a page is shipped as it stands.
 |---|---|---|
 | Font metrics (TFM), scaled as TeX scales them | `tex/tfm` | characters, ligature and kern programs, italic corrections, parameters, the larger sizes of a character and the pieces one is built of |
 | The DVI file, with TeX's choice of `w x y z` moves | `tex/dvi` | preamble, pages, fonts, rules, postamble |
-| The PDF file, made from the DVI file | `tex/pdf`, `tex/type1` | every character and rule where the DVI file puts it, on US Letter paper with TeX's inch of margin; the Computer Modern fonts as their Type 1 outlines, each cut to the characters the file sets, with the widths of the TFM files; streams compressed by x-lang's own deflate |
+| The PDF file, made from the DVI file | `tex/pdf`, `tex/type1`, `tex/glyphs` | every character and rule where the DVI file puts it, on US Letter paper with TeX's inch of margin; the Computer Modern fonts as their Type 1 outlines, each cut to the characters the file sets, with the widths of the TFM files; streams compressed by x-lang's own deflate |
 | Lines into tokens by category code, `^^` notation | `tex/mouth` | `\input`, `\endinput` |
 | Numbers, dimensions, glue, keywords, file names | `tex/scan` | every unit, `true` units, `fil` to `filll`, `mu`; a font by its identifier, `\font` or a math family; `\fontdimen`, `\hyphenchar`, `\skewchar`; `\lastpenalty`, `\lastkern`, `\lastskip`, `\inputlineno`, `\badness`, `\prevgraf` |
 | Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\fontname`, `\the` of a number, a dimension, glue, math glue, a font or a token list; `\if`, `\ifcat`, `\ifnum`, `\ifdim`, `\ifodd`, `\ifx`, `\ifcase`, `\ifvoid`, `\ifhbox`, `\ifvbox`, the mode tests |
@@ -50,9 +50,12 @@ waits for its page, the log file, error recovery, and `\dump`. A run that
 meets what is not here stops and says which.
 
 A PDF file is the DVI file's pages and no more: a font is cut to the
-characters a file sets but keeps all of its subroutines, text
-copied out of a reader is the fonts' own codes, and `manfnt` has no
-outline here, so a file that sets it has no PDF file.
+characters a file sets but keeps all of its subroutines, and `manfnt` has no
+outline here, so a file that sets it has no PDF file.  Text copied out of a
+reader is Unicode, by the names the fonts give their characters (`tex/glyphs`);
+a few pieces that signs are built from, as the hook of an arrow or the
+corner of a tall radical, have no character, and a reader makes what it
+will of those.
 
 TeX hyphenates when a paragraph cannot be set within `\pretolerance`, and
 so does x-tex. `\patterns` are taken until the first paragraph is
