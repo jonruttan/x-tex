@@ -23,7 +23,7 @@ written 334 because the first left a third of a thousandth behind.
 ```tex
 (import x/codec/pdf)
 (import x/core/doors str-byte-sub)
-(def made (Bytes copy (tex-pdf "tests/fixtures/hello.tex" ())))
+(def made (Bytes copy (tex-pdf "tests/fixtures/hello.tex" () (pdf-paper "letter"))))
 (def f (Pdf open (first made) (Bytes length made)))
 (def page (first (Pdf pages f)))
 (def text ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Pdf data f (Pdf lookup f page "Contents"))))
@@ -32,6 +32,31 @@ written 334 because the first left a third of a thousandth behind.
 ```
 ---
     (1 (0 0 612 792) "0.0000152017823785 0 0 0.0000152017823785 72 720 cm\nBT\n/F1 655360 Tf\n1 0 0 1 0 -455111 Tm [<48656c6c6f>-333<0c>-334<41>111<56>] TJ\nET\n" "FlateDecode")
+
+### another paper: the page is its size, and TeX's origin is still an inch in from its left and its top
+
+A4 is 210 by 297 mm (ISO 216).  At 25.4 mm to the inch and 72 units to
+the inch that is 595.2756 by 841.8898 units, and an inch below the top is
+769.8898; each is written to a thousandth.  Letter is 8 1/2 by 11 inches,
+612 by 792, and legal 14 inches long, 1008.  A name is read in capitals
+or not, and one that is no paper's has no size.
+
+```tex
+(import x/codec/pdf)
+(import x/core/doors str-byte-sub)
+(def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/hello.dvi") (tex-font-finder (list "resources/tfm/"))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex" (pdf-paper "a4"))))
+(def f (Pdf open (first made) (Bytes length made)))
+(def page (first (Pdf pages f)))
+(def text (fn (_ x) (first (rest x))))
+(def box (rest (Pdf lookup f page "MediaBox")))
+(def contents (Pdf data f (Pdf lookup f page "Contents")))
+(write (list (List map text (rest (rest box)))
+             (str-byte-sub (first contents) (first (rest contents)) 57)
+             (List map (fn (_ name) (pdf-paper name)) (list "letter" "legal" "a3" "A4" "a5" "foolscap"))))
+```
+---
+    (("595.276" "841.89") "0.0000152017823785 0 0 0.0000152017823785 72 769.89 cm\nBT" ((612000 792000) (612000 1008000) (841890 1190551) (595276 841890) (419528 595276) ()))
 
 ### the font: the part of cmr10 the file sets, named with its six letters; widths from the first character set to the last, as the TFM file has them, and none for a character between that is not set; what the Type 1 file says of itself; the program's text as the file has it, its encrypted part shorter for the characters left out
 
@@ -45,7 +70,7 @@ segment is 30900 bytes.
 ```tex
 (import x/codec/pdf)
 (def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/hello.dvi") (tex-font-finder (list "resources/tfm/"))
-                                  (tex-outline-finder (list "resources/type1/")) "x-tex")))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex" (pdf-paper "letter"))))
 (def f (Pdf open (first made) (Bytes length made)))
 (def font (Pdf lookup f (Pdf lookup f (Pdf lookup f (first (Pdf pages f)) "Resources") "Font") "F1"))
 (def about (Pdf lookup f font "FontDescriptor"))
@@ -77,7 +102,7 @@ length, `RD`, that many bytes, `NP`.
 (import x/codec/pdf)
 (import x/core/doors int+ int- int* int< int= int& int^ int>> char->int str-byte-ref str-byte-sub)
 (def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/hello.dvi") (tex-font-finder (list "resources/tfm/"))
-                                  (tex-outline-finder (list "resources/type1/")) "x-tex")))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex" (pdf-paper "letter"))))
 (def f (Pdf open (first made) (Bytes length made)))
 (def font (Pdf lookup f (Pdf lookup f (Pdf lookup f (first (Pdf pages f)) "Resources") "Font") "F1"))
 (def program (Pdf lookup f (Pdf lookup f font "FontDescriptor") "FontFile"))
@@ -129,7 +154,7 @@ read after its six letters and the plus sign.
   (fn (_ name)
     ((fn (_ made) (Pdf open (first made) (Bytes length made)))
      (Bytes copy (pdf-of-dvi (Bytes of-file (Str8 append "tests/fixtures/" name ".dvi")) (tex-font-finder (list "resources/tfm/"))
-                             (tex-outline-finder (list "resources/type1/")) "x-tex")))))
+                             (tex-outline-finder (list "resources/type1/")) "x-tex" (pdf-paper "letter"))))))
 (def fonts
   (fn (_ f)
     (List map (fn (_ entry) (list (first entry) (bare (first (rest (Pdf lookup f (rest entry) "BaseFont"))))
@@ -159,7 +184,7 @@ Page 10 of vbox.dvi moves 131072 down and puts a rule 131072 high and
 ```tex
 (import x/codec/pdf)
 (def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/vbox.dvi") (tex-font-finder (list "resources/tfm/"))
-                                  (tex-outline-finder (list "resources/type1/")) "x-tex")))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex" (pdf-paper "letter"))))
 (def f (Pdf open (first made) (Bytes length made)))
 (def rules
   (fn (_ page)
@@ -187,7 +212,7 @@ own ASCII code, and fi is f and i, 0066 and 0069.
 (import x/codec/pdf)
 (import x/core/doors str-byte-sub)
 (def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/hello.dvi") (tex-font-finder (list "resources/tfm/"))
-                                  (tex-outline-finder (list "resources/type1/")) "x-tex")))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex" (pdf-paper "letter"))))
 (def f (Pdf open (first made) (Bytes length made)))
 (def font (Pdf lookup f (Pdf lookup f (Pdf lookup f (first (Pdf pages f)) "Resources") "Font") "F1"))
 (write ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Pdf data f (Pdf lookup f font "ToUnicode"))))
@@ -216,7 +241,7 @@ cmmi10, U+2113.  cmex10 names its characters 0 and 88 `parenleftbig` and
 
 ```tex
 (def run (fn (_ dvi) (guard (e (list (e msg) (e data)))
-  (pdf-of-dvi dvi (tex-font-finder (list "resources/tfm/")) (fn (_ name) ()) "x-tex"))))
+  (pdf-of-dvi dvi (tex-font-finder (list "resources/tfm/")) (fn (_ name) ()) "x-tex" (pdf-paper "letter")))))
 (write (list (run (Bytes of-file "tests/fixtures/hello.dvi")) (run (Bytes of "not a DVI file at all"))))
 ```
 ---

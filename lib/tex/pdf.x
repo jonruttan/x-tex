@@ -35,7 +35,7 @@
 ; whole.  The codes of a string are the font's own, so no encoding is
 ; named.
 ;
-; Not yet here: paper other than US Letter, and \special.
+; Not yet here: \special.
 (module tex/pdf)
 
 (import tex/vec vref vset!)
@@ -53,10 +53,6 @@
 ; How many commands of the DVI file are obeyed between two collections:
 ; the figure tex/state measured for TeX's own commands.
 (def %collect-every 500)
-
-; The paper, in PDF's units of 1/72 inch: US Letter.
-(def %paper-width 612)
-(def %paper-height 792)
 
 ; --- numbers -----------------------------------------------------------------
 
@@ -82,6 +78,26 @@
 ; A / B to the nearest whole number, B positive.
 (def %nearest
   (fn (_ a b) (if (int< a 0) (int- 0 (int/ (int+ (int- 0 a) (int/ b 2)) b)) (int/ (int+ a (int/ b 2)) b))))
+
+; The papers by name, across and down in tenths of a millimetre: the ISO
+; 216 sizes, and the American 8 1/2 by 11 and 14 inches.
+(def %papers
+  (list (list "letter" 2159 2794) (list "legal" 2159 3556)
+        (list "a3" 2970 4200) (list "a4" 2100 2970) (list "a5" 1480 2100)))
+
+(def pdf-papers (List map first %papers))
+
+; The paper NAME as pdf-of-dvi takes it: (WIDTH HEIGHT) in thousandths of
+; PDF's unit, 1/72 inch, which is 254/72 tenths of a millimetre.  nil for
+; a name that is none of pdf-papers.
+(def pdf-paper
+  (fn (_ name)
+    ((fn (self l)
+       (match ((null? l) ())
+              ((str=? (Str8 downcase name) (first (first l)))
+                (List map (fn (_ tenths) (%nearest (int* tenths 72000) 254)) (rest (first l))))
+              (#t (self (rest l)))))
+     %papers)))
 
 (def %hex "0123456789abcdef")
 (def %put-hex!
@@ -155,9 +171,10 @@
 ; The DVI file DVI, a region, as the bytes of a PDF file, a region.
 ; FIND-TFM and FIND-PFB answer the bytes of a font's metric file and of
 ; its Type 1 file from the font's name, or nil; PRODUCER names the
-; program in the file.
+; program in the file, and PAPER is its pages' size, as pdf-paper answers
+; it.
 (def pdf-of-dvi
-  (fn (_ dvi find-tfm find-pfb producer)
+  (fn (_ dvi find-tfm find-pfb producer paper)
     (def out (Bytes writer))
     ; Where each object is in the file, the first at 1, and how many
     ; objects are promised.
@@ -228,7 +245,7 @@
     (def matrix
       (fn (_ num den mag)
         ((fn (_ scale)
-           (Str8 append scale " 0 0 " scale " 72 " (Str8 str (int- %paper-height 72)) " cm\n"))
+           (Str8 append scale " 0 0 " scale " 72 " (%thousandths (int- (first (rest paper)) 72000)) " cm\n"))
          (%fraction (int* (int* num 72) mag) (int* (int* den 254000) 1000)))))
 
     (def len (Bytes length dvi))
@@ -459,7 +476,7 @@
       (Str8 append "<< /Type /Pages /Kids ["
         (Str8 join " " (List map (fn (_ n) (Str8 append (Str8 str n) " 0 R")) (List reverse (vref 0 pages))))
         "] /Count " (Str8 str ((fn (self l k) (if (null? l) k (self (rest l) (int+ k 1)))) (vref 0 pages) 0))
-        " /MediaBox [0 0 " (Str8 str %paper-width) " " (Str8 str %paper-height) "] >>"))
+        " /MediaBox [0 0 " (%thousandths (first paper)) " " (%thousandths (first (rest paper))) "] >>"))
     (object! 1 "<< /Type /Catalog /Pages 2 0 R >>")
     ; The preamble's comment says when TeX ran: " TeX output
     ; 2026.12.30:0000" is D:20261230000000.
@@ -482,4 +499,4 @@
      (Bytes size out) (vref 0 promised))
     (Bytes written out)))
 
-(provide tex/pdf pdf-of-dvi)
+(provide tex/pdf pdf-of-dvi pdf-paper pdf-papers)

@@ -8,6 +8,7 @@
 ;
 ;   x -l tex -- FILE          FILE.tex set, and its pages written to FILE.dvi
 ;   x -l tex -- --pdf FILE    and to FILE.pdf in its place
+;   x -l tex -- --pdf --paper a4 FILE    and on A4 paper, not US Letter
 ;
 ; The run is IniTeX's: it starts with TeX's primitives and no format, as
 ; `tex -ini` does.  The DVI file is written here, under the input's name,
@@ -26,7 +27,7 @@
 (import x/codec/bytes)
 (import tex/mouth line-source string-source input-file! line-number input-close!)
 (import tex/build tex-new tex-run!)
-(import tex/pdf pdf-of-dvi)
+(import tex/pdf pdf-of-dvi pdf-paper pdf-papers)
 (import tex/vec vref vset!)
 (import x/core/doors int+ int= int< char->int str-byte-ref str-byte-len str-byte-sub)
 
@@ -34,8 +35,9 @@
 
 (def tex-options
   (Opts declare "x -l tex --" "[OPTIONS] FILE"
-    "Set FILE with TeX and write its pages to a DVI file of the same name here.\nFILE is given .tex when it has no ending.  The run starts with TeX's primitives and no format, as tex -ini does.\nWith --pdf the pages are written to a PDF file in place of the DVI file."
+    "Set FILE with TeX and write its pages to a DVI file of the same name here.\nFILE is given .tex when it has no ending.  The run starts with TeX's primitives and no format, as tex -ini does.\nWith --pdf the pages are written to a PDF file in place of the DVI file, on US Letter paper or the one --paper names."
     (list (Opts flag "-p" "--pdf" "Write a PDF file, not a DVI file")
+          (Opts arg "-P" "--paper" "SIZE" (Str8 append "The PDF file's paper: " (Str8 join ", " pdf-papers)))
           (Opts flag "-V" "--version" "Print the version and exit")
           (Opts flag "-h" "--help" "Print this help and exit"))
     (pair (lit help) #f)))
@@ -184,13 +186,14 @@
            (#t ()))))
 
 ; The PDF file made from the DVI file TeX writes for the file at PATH on
-; DATE: a region, or nil when no page was shipped.
+; DATE, its pages the size PAPER (pdf-paper): a region, or nil when no page
+; was shipped.
 (def tex-pdf
-  (fn (_ path date)
+  (fn (_ path date paper)
     ((fn (_ dvi)
        (if (null? dvi) ()
            (pdf-of-dvi dvi (tex-font-finder (%font-folders path)) (tex-outline-finder (%font-folders path))
-                       (Str8 append "x-tex " tex-version))))
+                       (Str8 append "x-tex " tex-version) paper)))
      (tex-dvi path date))))
 
 ; And for the string TEXT, its lines read as a file's are.  A file it
@@ -221,12 +224,18 @@
   (fn (_ args)
     (def opts (Opts parse tex-options args))
     (def files (Opts operands opts))
+    (def paper (pdf-paper (Opts value opts "-P" "letter")))
     (match
       ((not (null? (Opts unknown opts)))
         (do (%say 2 (Str8 append "x-tex: no such option: " (Opts unknown opts) "\n" (Opts usage tex-options))) 2))
       ((Opts on? opts "-h") (do (%say 1 (Opts usage tex-options)) 0))
       ((Opts on? opts "-V") (do (%say 1 (Str8 append "x-tex " tex-version "\n")) 0))
       ((match ((null? files) #t) (#t (not (null? (rest files))))) (do (%say 2 (Opts usage tex-options)) 2))
+      ; A paper is a PDF file's alone: a DVI file does not say one.
+      ((null? paper)
+        (do (%say 2 (Str8 append "x-tex: no such paper: " (Opts value opts "-P") " (" (Str8 join ", " pdf-papers) ")\n")) 2))
+      ((if (Opts on? opts "-P") (not (Opts on? opts "-p")) #f)
+        (do (%say 2 "x-tex: --paper goes with --pdf\n") 2))
       (#t
         ((fn (_ path)
            (def pdf? (Opts on? opts "-p"))
@@ -253,7 +262,7 @@
              ((fn (_ pages?)
                 (when (if pdf? pages? #f)
                   (write (pdf-of-dvi (Bytes written kept) (tex-font-finder (%font-folders path))
-                                     (tex-outline-finder (%font-folders path)) (Str8 append "x-tex " tex-version))))
+                                     (tex-outline-finder (%font-folders path)) (Str8 append "x-tex " tex-version) paper)))
                 (unless (< (first file) 0) (File close (first file)))
                 (terminal (lit end) "")
                 (%say 1 (if pages? (Str8 append "Output written on " out " (" (Str8 str (rest file)) " bytes).\n")
