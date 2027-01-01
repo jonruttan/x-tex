@@ -36,7 +36,7 @@
 (import tex/arith real-zero real-one real-ratio real-times-round)
 (import tex/tfm tfm-width tfm-height tfm-depth)
 (import tex/dvi dvi-here dvi-synch-h! dvi-synch-v! dvi-prune! dvi-push! dvi-pop! dvi-place dvi-place! dvi-font! dvi-char!
-        dvi-rule! dvi-page! dvi-end-page! dvi-size!)
+        dvi-rule! dvi-special! dvi-page! dvi-end-page! dvi-size!)
 (import x/core/doors int+ int- int* int/ int% int< int= int&)
 
 (def n-hlist 0) (def n-vlist 1) (def n-rule 2) (def n-ligature 6) (def n-glue 10) (def n-kern 11)
@@ -46,6 +46,9 @@
 (def n-ins 3) (def n-mark 4) (def n-adjust 5)
 ; A box whose size waits for the alignment it is in (tex.web 159).
 (def n-unset 13)
+; Words for a program that reads the DVI file, which \special leaves where
+; they go: they take no room (tex.web 1341).
+(def n-special 8)
 
 ; A rule's dimension left to run: it takes the size of the box the rule
 ; is in (tex.web 138).
@@ -87,6 +90,8 @@
 ; A mark, its tokens, and the material of \vadjust (tex.web 141, 142).
 (def mark-node (fn (_ tokens) (Vector of n-mark tokens)))
 (def adjust-node (fn (_ nodes) (Vector of n-adjust nodes)))
+; A \special: WORDS answers them, and is asked when its box is written.
+(def special-node (fn (_ words) (Vector of n-special words)))
 ; The horizontal list NODES without its insertions, marks and material
 ; of \vadjust, and those in the order they came, the material itself in
 ; place of its node: (KEPT . MOVED).  They leave a line of a paragraph,
@@ -218,6 +223,7 @@
                      (%shift n)))
                   ((int= kind n-penalty) (self (rest l) w h d))
                   ((int< kind 6) (self (rest l) w h d))
+                  ((int= kind n-special) (self (rest l) w h d))
                   ; A word not broken at a discretionary has what stands
                   ; there when it is whole.
                   ((int= kind n-disc) (self (List append (vref 3 n) (rest l)) w h d))
@@ -261,6 +267,7 @@
                   ((int= kind n-kern) (self (rest l) (int+ x (int+ d (vref 1 n))) 0 w))
                   ((int= kind n-penalty) (self (rest l) x d w))
                   ((int< kind 6) (self (rest l) x d w))
+                  ((int= kind n-special) (self (rest l) x d w))
                   (#t (tex-missing t "every kind of node in a vertical box"))))
               (first l)))))
        nodes 0 0 0))
@@ -427,6 +434,14 @@
          (int+ (box-height lead) (box-depth lead)) (int+ at (int+ ht 10))))
       (#t ()))))
 
+; The words of the \special N written at H and V (tex.web 1368).
+(def %special!
+  (fn (_ t n h v)
+    (def d (tx t t-dvi))
+    (dvi-synch-h! d h)
+    (dvi-synch-v! d v)
+    (dvi-special! d ((vref 1 n)))))
+
 ; The horizontal box BOX written out with its left edge at H and its
 ; baseline at V, S boxes deep (tex.web 619-625).
 (def %hlist-out
@@ -477,6 +492,8 @@
                     (self (rest l) (int+ at (box-width n)) given total)))
               ((int= kind n-penalty) (self (rest l) at given total))
               ((int< kind 6) (self (rest l) at given total))
+              ((int= kind n-special)
+                (do (%special! t n at v) (self (rest l) at given total)))
               ((int= kind n-disc) (self (List append (vref 3 n) (rest l)) at given total))
               (#t (tex-missing t "every kind of node on a page"))))
           (first l))))
@@ -528,6 +545,8 @@
                      (int+ at (box-height n))))))
               ((int= kind n-penalty) (self (rest l) at given total))
               ((int< kind 6) (self (rest l) at given total))
+              ((int= kind n-special)
+                (do (%special! t n h at) (self (rest l) at given total)))
               (#t (tex-missing t "every kind of node on a page"))))
           (first l))))
      (box-list box) (int- v (box-height box)) 0 0)
@@ -561,4 +580,4 @@
 (provide tex/box n-hlist n-vlist n-rule n-ligature n-glue n-kern n-char node-kind char-node ligature-node
          kern-node glue-spec glue-node leader-node rule-node rule-running box-width box-depth box-height box-shift n-penalty penalty-node null-box
          box-list box-copy box-vtop! hpack vpack ship-out n-disc n-math explicit-kern-node disc-node badness
-         n-ins n-mark n-adjust ins-node mark-node adjust-node box-migrate n-unset box-unset box-set math-node)
+         n-ins n-mark n-adjust n-special special-node ins-node mark-node adjust-node box-migrate n-unset box-unset box-set math-node)

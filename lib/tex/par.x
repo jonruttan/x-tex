@@ -39,7 +39,7 @@
   g-par-fill-skip t-fonts tx cell-value tex-error i-tolerance i-hang-after int-par)
 (import tex/tfm tfm-width)
 (import tex/hyph hyphenate)
-(import tex/box n-rule n-ligature n-glue n-kern n-char n-penalty n-disc n-math node-kind glue-node
+(import tex/box n-rule n-special n-ligature n-glue n-kern n-char n-penalty n-disc n-math node-kind glue-node
         penalty-node disc-node badness hpack box-migrate)
 (import x/core/doors int+ int- int* int< int=)
 
@@ -310,8 +310,8 @@
                         (when (if (vref 0 formula) #f (int= (node-kind (vref (int+ i 1) v)) n-glue)) (try-break 0 0 i 0))
                         (add! 0 (vref 1 node))))
                   ((int= kind n-penalty) (try-break (vref 1 node) 0 i 0))
-                  ; An insertion, a mark and \vadjust take no room.
-                  ((if (int< 2 kind) (int< kind 6) #f) ())
+                  ; An insertion, a mark, \vadjust and \special take no room.
+                  ((if (int< 2 kind) (if (int< kind 6) #t (int= kind n-special)) #f) ())
                   (#t (add! 0 (vref 1 node))))
                 (self (int+ i 1) i))
               (vref i v) (node-kind (vref i v)))))

@@ -272,10 +272,10 @@ was met on.
 
 ```tex
 (def run (fn (_ text) (guard (e (e msg)) (tex-text (Str8 append "\\catcode`\\{=1 \\catcode`\\}=2 " text) ()))))
-(write (list (run "\\special{x}")))
+(write (list (run "\\openout1=x")))
 ```
 ---
-    ("! x-tex does not yet have \\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page.\nl.1")
+    ("! x-tex does not yet have \\openout, \\closeout, \\setlanguage and a \\write that waits for its page.\nl.1")
 
 ## leaders
 

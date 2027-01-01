@@ -1,0 +1,24 @@
+\catcode`\{=1
+\input plain
+\year=2027 \month=1 \day=1 \time=0
+\hsize=110pt \vsize=130pt \tolerance=9999 \hbadness=10000 \vbadness=10000 \parskip=3pt plus 2pt
+\special{before anything}
+\def\red#1{\special{color push red}#1\special{color pop}}
+\headline={\special{in the headline}\hfil}
+A word \special{x}representation that begins after one, and \red{hyphenation}, and
+\red{considerable} difficulties; the representation\special{y} that ends before one.
+\vadjust{\special{adjusted}}
+
+\special{between paragraphs}
+An inserted note.\footnote*{\special{in a note}Noted representation.}
+A formula $x\special{in a formula}^2\mathchoice{\special{d}}{\special{in a text formula}}{}{}$.
+$$\special{in a display}x=\red{1}+{\red a\over b}\eqno\special{in its number}(1)$$
+\special{after a display}More representation of the considerable kind, to carry the text on to
+another page, where \special{z}it goes on and is hyphenated as other paragraphs are.
+
+\vfil\penalty-10000
+\special{at the top of a page}
+\line{\red{Left}\hfil right}
+\setbox1\vbox{\hbox{a}\special{after a}\hbox{b}\special{after b}\hbox{c}}
+\setbox2\vsplit1 to 20pt \box2 \box1
+\bye

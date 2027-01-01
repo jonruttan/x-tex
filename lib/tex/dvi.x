@@ -40,6 +40,7 @@
 (def %bop 139) (def %eop 140) (def %push 141) (def %pop 142)
 (def %right1 143) (def %down1 157)
 (def %fnt-num-0 171) (def %fnt1 235) (def %fnt-def1 243)
+(def %xxx1 239) (def %xxx4 242)
 (def %pre 247) (def %post 248) (def %post-post 249)
 (def %id 2)
 ; What a move becomes when a register takes it: right1 to w1 and down1 to
@@ -302,6 +303,14 @@
     (dvi-four! d width)
     (when set? (%s! d %h (int+ (%g d %h) width)))))
 
+; The text S for a program that reads the file, where the file's reader is:
+; its length in a byte, or in four when it is 256 or more (tex.web 1368).
+(def dvi-special!
+  (fn (_ d s)
+    (def n (str-byte-len s))
+    (if (int< n 256) (do (dvi-out! d %xxx1) (dvi-out! d n)) (do (dvi-out! d %xxx4) (dvi-four! d n)))
+    ((fn (self i) (when (int< i n) (do (dvi-out! d (char->int (str-byte-ref s i))) (self (int+ i 1))))) 0)))
+
 ; --- pages -------------------------------------------------------------------
 
 ; A page begins.  COUNTS are the ten numbers it is known by, MAG the
@@ -374,5 +383,5 @@
             #t)))))
 
 (provide tex/dvi dvi-make dvi-out! dvi-four! dvi-here dvi-synch-h! dvi-synch-v! dvi-prune!
-         dvi-push! dvi-pop! dvi-place dvi-place! dvi-font! dvi-char! dvi-rule! dvi-page! dvi-end-page! dvi-size! dvi-pages
+         dvi-push! dvi-pop! dvi-place dvi-place! dvi-font! dvi-char! dvi-rule! dvi-special! dvi-page! dvi-end-page! dvi-size! dvi-pages
          dvi-finish!)
