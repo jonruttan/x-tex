@@ -33,7 +33,14 @@ written 334 because the first left a third of a thousandth behind.
 ---
     (1 (0 0 612 792) "0.0000152017823785 0 0 0.0000152017823785 72 720 cm\nBT\n/F1 655360 Tf\n1 0 0 1 0 -455111 Tm [<48656c6c6f>-333<0c>-334<41>111<56>] TJ\nET\n" "FlateDecode")
 
-### the font: its name, the characters the TFM file describes, the width of H as the TFM file has it, what the Type 1 file says of itself, and the program's three lengths, which are the lengths of the file's three segments
+### the font: the part of cmr10 the file sets, named with its six letters; widths from the first character set to the last, as the TFM file has them, and none for a character between that is not set; what the Type 1 file says of itself; the program's text as the file has it, its encrypted part shorter for the characters left out
+
+The file sets the characters 12, 65, 72, 86, 101, 108 and 111.  The six
+letters are a number in base 26, least digit first: from 0, each code in
+turn makes it 31 times itself plus the code plus 1, below 26^6.  For
+these seven that is 213803814, which is QVNWZR.  H is character 72, the
+61st of the widths, and B, 66, is not set.  cmr10.pfb's encrypted
+segment is 30900 bytes.
 
 ```tex
 (import x/codec/pdf)
@@ -47,25 +54,28 @@ written 334 because the first left a third of a thousandth behind.
 (def text (fn (_ x) (first (rest x))))
 (def get (fn (_ x key) (Pdf lookup f x key)))
 (write (list (list (text (get font "Subtype")) (text (get font "BaseFont")) (get font "FirstChar") (get font "LastChar")
-                   (text (List ref 72 (rest (get font "Widths")))))
+                   (text (List ref 60 (rest (get font "Widths")))) (List ref 54 (rest (get font "Widths"))))
              (list (text (get about "FontName")) (get about "Flags") (rest (get about "FontBBox")) (get about "ItalicAngle")
                    (get about "StemV"))
-             (list (get program "Length1") (get program "Length2") (get program "Length3") (text (get program "Filter"))
+             (list (get program "Length1") (< (get program "Length2") 30900) (get program "Length3") (text (get program "Filter"))
                    (< (get program "Length") 35732))
              (Bytes same? (Bytes sub (Pdf data f program) 0 4287) (Bytes sub (Bytes of-file "resources/type1/cmr10.pfb") 6 4287))))
 ```
 ---
-    (("Type1" "CMR10" 0 127 "750.002") ("CMR10" 4 (-40 -250 1009 750) 0 69) (4287 30900 545 "FlateDecode" #t) #t)
+    (("Type1" "QVNWZR+CMR10" 12 111 "750.002" 0) ("QVNWZR+CMR10" 4 (-40 -250 1009 750) 0 69) (4287 #t 545 "FlateDecode" #t) #t)
 
 ## a file
 
 ### two sizes of one font are one font of the PDF file, selected at each size; a page for each page of the DVI file; an italic font beside an upright one
 
 `dvitype` counts 2 pages in boxes.dvi, with cmr10 at 655360 and at
-1310720, and 14 pages in pages.dvi, with cmr10 and cmti10.
+1310720, and 14 pages in pages.dvi, with cmr10 and cmti10.  A name is
+read after its six letters and the plus sign.
 
 ```tex
 (import x/codec/pdf)
+(import x/core/doors str-byte-sub str-byte-len)
+(def bare (fn (_ s) (str-byte-sub s 7 (- (str-byte-len s) 7))))
 (def open
   (fn (_ name)
     ((fn (_ made) (Pdf open (first made) (Bytes length made)))
@@ -73,7 +83,7 @@ written 334 because the first left a third of a thousandth behind.
                              (tex-outline-finder (list "resources/type1/")) "x-tex")))))
 (def fonts
   (fn (_ f)
-    (List map (fn (_ entry) (list (first entry) (first (rest (Pdf lookup f (rest entry) "BaseFont")))
+    (List map (fn (_ entry) (list (first entry) (bare (first (rest (Pdf lookup f (rest entry) "BaseFont"))))
                                   (Pdf lookup f (Pdf lookup f (rest entry) "FontDescriptor") "Flags")))
               (rest (Pdf lookup f (Pdf lookup f (first (Pdf pages f)) "Resources") "Font")))))
 (def sizes
