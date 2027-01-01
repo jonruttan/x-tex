@@ -36,8 +36,7 @@
 ; named.
 ;
 ; Not yet here: a font's subroutines cut to those its characters call,
-; the Unicode of a character for a reader that copies text, paper other
-; than US Letter, and \special.
+; paper other than US Letter, and \special.
 (module tex/pdf)
 
 (import tex/vec vref vset!)
@@ -46,7 +45,8 @@
 (import x/type/err)
 (import x/type/dict)
 (import tex/tfm tfm-load tfm-char? tfm-width tfm-first tfm-last)
-(import tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program type1-subset)
+(import tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program type1-subset type1-encoded)
+(import tex/glyphs glyph-unicode)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-sub str-byte-len obj-same?)
 
 (def %bad (fn (_ what) (Err raise (lit dvi) (Str8 append "DVI file " what) ())))
@@ -107,6 +107,42 @@
            (letters (int/ h 26) (int+ k 1) (Str8 append text (str-byte-sub "ABCDEFGHIJKLMNOPQRSTUVWXYZ" (int% h 26) 1)))))
      ((fn (self l h) (if (null? l) h (self (rest l) (int% (int+ (int* h 31) (int+ 1 (first l))) 308915776)))) codes 0)
      0 "")))
+
+; --- what a reader copies ------------------------------------------------------
+
+; The characters of CODES that font T1's names say the Unicode of, each
+; as a line of a bfchar list: "<0C> <00660069>".
+(def %capitals "0123456789ABCDEF")
+(def %unicodes
+  (fn (_ t1 codes)
+    (if (null? codes) ()
+        ((fn (_ name)
+           ((fn (_ value)
+              (if (null? value) (%unicodes t1 (rest codes))
+                  (pair (Str8 append "<" (str-byte-sub %capitals (int/ (first codes) 16) 1) (str-byte-sub %capitals (int% (first codes) 16) 1)
+                                     "> <" value ">\n")
+                        (%unicodes t1 (rest codes)))))
+            (if (null? name) () (glyph-unicode name))))
+         (type1-encoded t1 (first codes))))))
+
+; A ToUnicode CMap (PDF 32000-1, 9.10.3) of the LINES %unicodes answers:
+; codes of one byte, and the lines in lists of a hundred at most, which
+; is all a list may hold.
+(def %cmap
+  (fn (_ lines)
+    (Str8 append
+      "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+      "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+      "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+      "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+      ((fn (lists l k taken out)
+         (if (if (null? l) #t (int= k 100))
+             ((fn (_ so-far) (if (null? l) so-far (lists l 0 () so-far)))
+              (if (int= k 0) out
+                  (Str8 append out (Str8 str k) " beginbfchar\n" (Str8 join "" (List reverse taken)) "endbfchar\n")))
+             (lists (rest l) (int+ k 1) (pair (first l) taken) out)))
+       lines 0 () "")
+      "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n")))
 
 ; --- the DVI file ------------------------------------------------------------
 
@@ -364,6 +400,11 @@
                       ((fn (_ codes)
                       ((fn (_ part)
                       ((fn (_ parts title low high)
+                      ; What a reader takes each character for, in a stream of
+                      ; its own, when the font's names say it of any.
+                      (def unicodes (%unicodes t1 codes))
+                      (def cmap-object (if (null? unicodes) () (promise!)))
+                      (unless (null? unicodes) (stream! cmap-object "" (list (Bytes of (%cmap unicodes)))))
                       (stream! program
                         (Str8 append "/Length1 " (Str8 str (first parts)) " /Length2 " (Str8 str (first (rest parts)))
                                      " /Length3 " (Str8 str (first (rest (rest parts)))) " ")
@@ -394,7 +435,8 @@
                                              "0")
                                          (self (int+ c 1)))))
                              low))
-                          "] /FontDescriptor " (Str8 str descriptor) " 0 R >>")))
+                          "] /FontDescriptor " (Str8 str descriptor) " 0 R"
+                          (if (null? cmap-object) "" (Str8 append " /ToUnicode " (Str8 str cmap-object) " 0 R")) " >>")))
                        (if (null? part) (type1-program t1) part)
                        (if (null? part) (type1-name t1) (Str8 append (%tag codes) "+" (type1-name t1)))
                        (if (null? part) (tfm-first font) (first codes))

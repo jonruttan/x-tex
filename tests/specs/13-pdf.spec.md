@@ -126,6 +126,41 @@ Page 10 of vbox.dvi moves 131072 down and puts a rule 131072 high and
 ---
     (41 ((0 -131072 819202 131072)))
 
+## what a reader copies
+
+### a font's map from its codes to Unicode: each character set, under the name the Type 1 file gives it, with the ligature fi as its two letters
+
+`t1disasm` shows cmr10.pfb naming character 12 `fi`, and 65, 72, 86,
+101, 108 and 111 by their letters A, H, V, e, l and o.  A letter is its
+own ASCII code, and fi is f and i, 0066 and 0069.
+
+```tex
+(import x/codec/pdf)
+(import x/core/doors str-byte-sub)
+(def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/hello.dvi") (tex-font-finder (list "resources/tfm/"))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex")))
+(def f (Pdf open (first made) (Bytes length made)))
+(def font (Pdf lookup f (Pdf lookup f (Pdf lookup f (first (Pdf pages f)) "Resources") "Font") "F1"))
+(write ((fn (_ r) (str-byte-sub (first r) (first (rest r)) (first (rest (rest r))))) (Pdf data f (Pdf lookup f font "ToUnicode"))))
+```
+---
+    "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n7 beginbfchar\n<0C> <00660069>\n<41> <0041>\n<48> <0048>\n<56> <0056>\n<65> <0065>\n<6C> <006C>\n<6F> <006F>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+
+### a glyph's name to its characters: the Adobe Glyph List's value; a name TeX's fonts alone have; a name that ends in a size; an old style figure as the figure; and a piece of a sign, which is no character
+
+The Adobe Glyph List has Gamma at 0393.  `lscript` is the script l of
+cmmi10, U+2113.  cmex10 names its characters 0 and 88 `parenleftbig` and
+`summationdisplay`: a left parenthesis, 0028, and the list's summation,
+2211.  cmmi10's character 48 is `zerooldstyle`, the figure 0, 0030.
+`radicaltp` is the corner a tall radical sign is built from.
+
+```tex
+(import tex/glyphs glyph-unicode)
+(write (List map (fn (_ name) (glyph-unicode name)) (list "Gamma" "lscript" "parenleftbig" "summationdisplay" "zerooldstyle" "radicaltp")))
+```
+---
+    ("0393" "2113" "0028" "2211" "0030" ())
+
 ## what cannot be made
 
 ### a font with no Type 1 file, and bytes that are no DVI file

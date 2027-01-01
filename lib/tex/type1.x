@@ -252,7 +252,7 @@
      (%crypt b data length %charstring-key #t))))
 
 ; The name the font's encoding gives character C, or nil.
-(def %encoded
+(def type1-encoded
   (fn (_ f c)
     ((fn (_ got) (if (null? got) () (first got)))
      (%after (first (vref %clear f)) (Str8 append "dup " (Str8 str c) " /") 1))))
@@ -269,7 +269,7 @@
     (def names
       ((fn (self l out)
          (if (null? l) out
-             ((fn (_ name) (if (null? name) () (self (rest l) (pair name out)))) (%encoded f (first l)))))
+             ((fn (_ name) (if (null? name) () (self (rest l) (pair name out)))) (type1-encoded f (first l)))))
        codes (list ".notdef")))
     (def found (if (null? names) () (%charstrings b n)))
     (def wanted? (fn (_ name) ((fn (self l) (match ((null? l) #f) ((str=? name (first l)) #t) (#t (self (rest l))))) names)))
@@ -305,4 +305,4 @@
             (Bytes written w)))
          (Bytes writer)))))
 
-(provide tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program type1-subset)
+(provide tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program type1-subset type1-encoded)
