@@ -37,7 +37,7 @@
 (import tex/state
   t-font-ints code-of t-hyph i-uc-hyph i-language t-fonts tx tx! tex-missing int-par)
 (import tex/tfm tfm-char? tfm-lig-kern)
-(import tex/box n-char n-ligature n-kern n-glue n-penalty node-kind char-node ligature-node
+(import tex/box n-char n-special n-ligature n-kern n-glue n-penalty node-kind char-node ligature-node
         kern-node disc-node)
 (import hyphen/liang hyphen-make hyphen-pattern! hyphen-exception! hyphen-word)
 (import x/core/doors int+ int- int< int=)
@@ -115,6 +115,7 @@
               (match ((int= (kind s) n-char) (vref 2 (vref s v)))
                      ((int= (kind s) n-ligature) (first (vref 3 (vref s v))))
                      ((implicit-kern? s) %none)
+                     ((int= (kind s) n-special) %none)
                      (#t ())))
              ()))
        (int+ at 1)))
@@ -158,7 +159,7 @@
                       ((int= (kind s) n-kern) (if (implicit-kern? s) (self (int+ s 1)) #t))
                       ((int= (kind s) n-glue) #t)
                       ((int= (kind s) n-penalty) #t)
-                      ((if (int< 2 (kind s)) (int< (kind s) 6) #f) #t)
+                      ((if (int< 2 (kind s)) (if (int< (kind s) 6) #t (int= (kind s) n-special)) #f) #t)
                       (#t #f))))
            (match ((if (int< hyphen 0) #t (int< 255 hyphen)) ())
                   ((int< count (int+ left right)) ())

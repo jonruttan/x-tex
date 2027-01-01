@@ -42,12 +42,12 @@ none, when a page is shipped as it stands.
 | The page builder | `tex/page` | what waits on the main vertical list moved to the page, each place it may break given its cost, and the page cut at the cheapest into `\box255`; `\vsize`, `\topskip`, `\maxdepth`, `\pagegoal`, `\pagetotal` and their kin, `\outputpenalty`, `\deadcycles`, `\output` and the default when there is none, `\end` with a page begun; insertions, which come off the page's goal by `\count`, `\skip` and `\dimen` of their box, are split when they do not fit and held over, with `\floatingpenalty`, `\insertpenalties` and `\holdinginserts`; `\mark`, `\topmark`, `\firstmark` and `\botmark`; `\vsplit` with `\splittopskip`, `\splitmaxdepth`, `\splitfirstmark` and `\splitbotmark`; `\vadjust`, and what leaves a line or an `\hbox` for the vertical list around it |
 | Alignments | `tex/build` | `\halign` and `\valign`, `to` a size and `spread` by one: a preamble of templates, one that repeats, `\tabskip` between the columns, `\span` and `\omit`, `\cr` and `\crcr`, `\noalign`, `\everycr`; each column as wide as its widest entry, entries that span columns, rules that run the size of the alignment, and what leaves an entry for the vertical list around it |
 | Math | `tex/math` | formulas in paragraphs and displays: math characters by `\mathcode`, `\mathchar` and `\delimiter`, `\fam`, scripts, `\over`, `\atop`, `\above` and the three with delimiters, `\mathop` and its kin with `\limits` and `\nolimits`, `\radical`, `\mathaccent`, `\underline`, `\overline`, `\vcenter`, `\left` and `\right` with delimiters that grow and are built of pieces, the four styles and `\mathchoice`, `\mskip`, `\mkern`, `\nonscript`, the space TeX puts between the kinds of a formula, `\binoppenalty` and `\relpenalty`, `\mathsurround`, `\everymath` |
-| The commands | `tex/build` | characters, spaces, `\spaceskip`, `\/`, `\kern`, `\hskip`, `\vskip`, `\hfil`, `\vfil` and their kin, `\penalty`, `\unskip`, `\unkern`, `\unpenalty`, `\hrule`, `\vrule`, the glue between the boxes of a vertical list, `\setbox`, `\box`, `\copy`, `\lastbox`, `\wd`, `\ht`, `\dp`, `\raise`, `\lower`, `\moveleft`, `\moveright`, `\unhbox`, `\unvbox` and their copies, paragraphs begun and ended in a vertical box, `\par`, `\indent`, `\noindent`, `\parindent`, `\parskip`, `\everypar`, `\-`, `\discretionary`, `\parshape`, `\prevgraf`, `\prevdepth`, `\spacefactor`, groups, `\def` and its kin, `\let`, `\futurelet`, `\afterassignment`, `\chardef`, `\mathchardef`, `\countdef`, `\dimendef`, `\skipdef`, `\muskipdef`, `\toksdef`, `\everyhbox`, `\everyvbox`, `\advance`, `\multiply`, `\divide`, `\uppercase`, `\lowercase`, `\ignorespaces`, `\font` with `at` and `scaled`, `\textfont` and its kin, `\char`, `\message`, `\errmessage`, `\immediate\write`, `\patterns`, `\hyphenation`, `\end` |
+| The commands | `tex/build` | characters, spaces, `\spaceskip`, `\/`, `\kern`, `\hskip`, `\vskip`, `\hfil`, `\vfil` and their kin, `\penalty`, `\unskip`, `\unkern`, `\unpenalty`, `\hrule`, `\vrule`, the glue between the boxes of a vertical list, `\setbox`, `\box`, `\copy`, `\lastbox`, `\wd`, `\ht`, `\dp`, `\raise`, `\lower`, `\moveleft`, `\moveright`, `\unhbox`, `\unvbox` and their copies, paragraphs begun and ended in a vertical box, `\par`, `\indent`, `\noindent`, `\parindent`, `\parskip`, `\everypar`, `\-`, `\discretionary`, `\parshape`, `\prevgraf`, `\prevdepth`, `\spacefactor`, groups, `\def` and its kin, `\let`, `\futurelet`, `\afterassignment`, `\chardef`, `\mathchardef`, `\countdef`, `\dimendef`, `\skipdef`, `\muskipdef`, `\toksdef`, `\everyhbox`, `\everyvbox`, `\advance`, `\multiply`, `\divide`, `\uppercase`, `\lowercase`, `\ignorespaces`, `\font` with `at` and `scaled`, `\textfont` and its kin, `\char`, `\message`, `\errmessage`, `\immediate\write`, `\special`, `\patterns`, `\hyphenation`, `\end` |
 
 Not yet: a `\language` that
 changes inside a paragraph, a font's boundary character,
 `\accent`, `\meaning`,
-`\jobname`, `\read`, `\openout`, `\closeout`, `\special`, a `\write` that
+`\jobname`, `\read`, `\openout`, `\closeout`, a `\write` that
 waits for its page, the log file, error recovery, and `\dump`. A run that
 meets what is not here stops and says which.
 
@@ -57,7 +57,8 @@ outline here, so a file that sets it has no PDF file.  Text copied out of a
 reader is Unicode, by the names the fonts give their characters (`tex/glyphs`);
 a few pieces that signs are built from, as the hook of an arrow or the
 corner of a tall radical, have no character, and a reader makes what it
-will of those.
+will of those.  What `\special` leaves in the DVI file is not in the PDF
+file yet.
 
 TeX hyphenates when a paragraph cannot be set within `\pretolerance`, and
 so does x-tex. `\patterns` are taken until the first paragraph is

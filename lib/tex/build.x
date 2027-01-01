@@ -67,7 +67,7 @@
 (import tex/box n-hlist n-vlist n-char n-ligature n-glue n-kern n-penalty node-kind char-node ligature-node kern-node
         glue-spec glue-node rule-node rule-running penalty-node null-box
         box-height box-depth box-list box-copy box-vtop! hpack vpack ship-out n-disc explicit-kern-node disc-node
-        ins-node mark-node adjust-node box-migrate leader-node n-rule n-unset box-width box-unset box-set math-node
+        ins-node mark-node adjust-node special-node box-migrate leader-node n-rule n-unset box-width box-unset box-set math-node
         n-math)
 (import tex/par line-break)
 (import tex/math math-to-hlist noad-make field-make field-copy! fraction-make style-node choice-node null-delimiter
@@ -1612,11 +1612,14 @@
     (vset! 0 mode frame)
     (unless (int< n 0) ((tx t t-terminal) (lit write) (%printed t shown)))))
 
+; \special leaves its words in the list, expanded now, and spelt when the
+; box they are in is written: \escapechar is what it is then (tex.web
+; 1354, 1368).
 ; \immediate does at once the \write that follows it; before anything
 ; else it does nothing (tex.web 1375).
 (def %extension!
   (fn (_ t)
-    (def later "\\openout, \\closeout, \\special, \\setlanguage and a \\write that waits for its page")
+    (def later "\\openout, \\closeout, \\setlanguage and a \\write that waits for its page")
     (match
       ((int= (tx t t-chr) 4)
         (do (get-x-token t)
@@ -1624,6 +1627,8 @@
                    ((int= (tx t t-chr) 1) (%write! t))
                    ((int< 2 (tx t t-chr)) (back-input! t))
                    (#t (tex-missing t later)))))
+      ((int= (tx t t-chr) 3)
+        ((fn (_ toks) (%append! t (special-node (fn (_) (tokens-string t toks))))) (scan-toks t #f #t "")))
       (#t (tex-missing t later)))))
 
 ; \uppercase and \lowercase: the tokens in braces are read again, each

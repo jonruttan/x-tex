@@ -1,0 +1,27 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6 \catcode`\$=3 \catcode`\&=4 \catcode`\^=7
+\year=2027 \month=1 \day=1 \time=0
+\font\rm=cmr10 \rm \baselineskip=12pt \parindent=10pt \hsize=90pt \parfillskip=0pt plus 1fil
+\tolerance=10000 \hbadness=10000 \hfuzz=100pt
+\def\a{expanded}\def\b#1{[#1]}
+\shipout\vbox{
+  \special{first in a vbox}
+  \hbox{A\special{between}V, \special{}empty, \raise 3pt\hbox{up\special{raised}}\special{at the end}}
+  \special{\a, \noexpand\a, \b{x y}, \relax\noexpand\undefined\/ ^^ff## \number\year}
+  \kern 5pt\special{after a kern}
+  \hbox to 80pt{\leaders\hbox to 20pt{\special{in leaders}\hfil.}\hfil}
+  \setbox1\hbox{\special{in a register}x}\copy1\box1
+  \halign{#&\special{in a template}#\cr a&b\cr c&d\cr}}
+\def\x{0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+\shipout\hbox{\special{\x\x\x\x}after 256\special{\x\x\x\x!}after 257}
+% The words are written when the box is: \escapechar is what it is then.
+\setbox0\hbox{\special{\noexpand\a\noexpand\b}}
+\escapechar=`/ \shipout\box0
+\escapechar=-1 \shipout\hbox{\special{\noexpand\a}}
+\escapechar=`\\
+\shipout\vbox{
+  Some words \special{glue before it}and some more words
+  \special{glue on both sides} that run over lines \special{one}\special{two}
+  until the paragraph\penalty0 \special{after a penalty}\special{last}
+
+  \special{between paragraphs}\noindent\special{opens a line}Words.}
+\end
