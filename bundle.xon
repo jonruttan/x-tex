@@ -6,7 +6,7 @@
 ; ambient: TeX's arithmetic is on whole numbers, so none of the tower.
 (dialect he)
 
-(requires-release "v0.72.0")
+(requires-release "v0.74.0")
 
 ; Where a word may break: Liang's patterns and exceptions.
 (requires-bundle "hyphen" "v0.1.0" "jonruttan/x-lib-hyphen")
