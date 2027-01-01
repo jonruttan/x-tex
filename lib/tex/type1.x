@@ -21,9 +21,11 @@
 ; What a PDF file says of a font beside the program is read here from the
 ; two texts.  And a font can be cut to the characters a file uses: the
 ; charstrings of the others are left out, the count before them is
-; changed, and the part is encrypted again.  The subroutines are kept
-; whole, and so is the first text, whose encoding still names characters
-; that are gone; a reader meets those names only when it sets them.
+; changed, and the part is encrypted again.  The subroutines that no
+; charstring left calls are left out too, but for the first four, which
+; every font has; those kept keep their numbers.  The first text is kept
+; whole, and its encoding still names characters that are gone; a reader
+; meets those names only when it sets them.
 ;
 ; A charstring may build an accented letter from two others by name
 ; (seac).  None of the Computer Modern fonts does; a font that does is
@@ -33,7 +35,8 @@
 (import tex/vec vref vset!)
 (import x/codec/bytes)
 (import x/type/err)
-(import x/core/doors int+ int- int* int< int= int& int^ int>> char->int str-byte-ref str-byte-sub str-make str->ptr
+(import x/type/dict)
+(import x/core/doors int+ int- int* int< int= int& int^ int>> char->int str-byte-ref str-byte-sub str-make str->ptr obj-same?
         ptr-set!)
 
 (def %bad (fn (_ what name) (Err raise (lit type1) (Str8 append "Type 1 file " what) name)))
@@ -251,6 +254,122 @@
         %lead))
      (%crypt b data length %charstring-key #t))))
 
+; --- the subroutines the characters kept call ---------------------------------
+
+; The subroutines of the undone part, the buffer B of N bytes: (FIRST END
+; ENTRIES), where the first begins and where the word after the last
+; does, and each as (NUMBER AT END DATA LENGTH), as %charstrings answers a
+; charstring.  nil when B has none.
+(def %subrs
+  (fn (_ b n)
+    ((fn (_ key)
+       (if (null? key) ()
+           ((fn (_ array)
+              (if (null? array) ()
+                  ((fn (_ first-at)
+                     ((fn (self i out)
+                        ; dup NUMBER LENGTH RD, a space, the bytes, NP.
+                        (if (if (int< (int+ i 4) n) (str=? "dup " (str-byte-sub b i 4)) #f)
+                            ((fn (_ number-at)
+                               ((fn (_ number-end)
+                                  ((fn (_ length-at)
+                                     ((fn (_ length-end)
+                                        ((fn (_ data)
+                                           ((fn (_ length)
+                                              ((fn (_ end)
+                                                 (self (%past-space b end n)
+                                                       (pair (list (%digits b number-at number-end) i end data length) out)))
+                                               (%to-space b (%past-space b (int+ data length) n) n)))
+                                            (%digits b length-at length-end)))
+                                         (int+ 1 (%to-space b (%past-space b length-end n) n))))
+                                      (%to-space b length-at n)))
+                                   (%past-space b number-end n)))
+                                (%to-space b number-at n)))
+                             (%past-space b (int+ i 4) n))
+                            (list first-at i (List reverse out))))
+                      first-at ()))
+                   (%past-space b (int+ (int+ key array) 5) n))))
+            (Bytes find (list b key (int- n key)) "array"))))
+     (Bytes find (list b 0 n) "/Subrs"))))
+
+; What %run answers when it cannot tell which subroutine is called.
+(def %lost (list "lost"))
+
+; How deep one subroutine may call another (Adobe's Type 1 book, 6.1).
+(def %deepest 10)
+
+; The charstring PLAIN of LENGTH bytes is read for the subroutines it
+; calls, and they for theirs; each is marked in the context CTX, a vector
+; of the buffer, the subroutines by number, their bytes undone by number,
+; and the marks.  Only the numbers are followed: STACK holds those a
+; command has not yet taken, the last first, nil for one not known.  A
+; subroutine's number is the one before callsubr (10), which may have
+; come through the caller's stack and the other subroutine that changes
+; hints (3), whose number pop (12 17) gives back.  The stack left is
+; answered, or %lost.
+(def %run
+  (fn (_ ctx plain length stack depth)
+    ((fn (self i stack given)
+       (if (int< i length)
+           ((fn (_ c)
+              (match ((int= c 255) (self (int+ i 5) (pair () stack) given))
+                     ((int< 250 c) (self (int+ i 2) (pair (int- 0 (int+ 108 (int+ (int* 256 (int- c 251)) (%byte plain (int+ i 1))))) stack) given))
+                     ((int< 246 c) (self (int+ i 2) (pair (int+ 108 (int+ (int* 256 (int- c 247)) (%byte plain (int+ i 1)))) stack) given))
+                     ((int< 31 c) (self (int+ i 1) (pair (int- c 139) stack) given))
+                     ((int= c 10)
+                      ((fn (_ entry)
+                         (if (if (null? entry) #t (int< %deepest depth)) %lost
+                             ((fn (_ left) (if (obj-same? left %lost) %lost (self (int+ i 1) left given)))
+                              (do ((vref 3 ctx) set! (first entry) #t)
+                                  (%run ctx (%undone ctx entry) (first (rest (rest (rest (rest entry))))) (rest stack) (int+ depth 1))))))
+                       (if (if (null? stack) #t (null? (first stack))) () ((vref 1 ctx) get (first stack)))))
+                     ((int= c 11) stack)
+                     ((int= c 14) stack)
+                     ((int= c 12)
+                      ((fn (_ d)
+                         (match ((int= d 16)
+                                 ; N arguments, their count and the other subroutine's number.
+                                 (if (if (null? stack) #t (if (null? (rest stack)) #t (null? (first (rest stack))))) %lost
+                                     ((fn (take k s args)
+                                        (if (int= k 0)
+                                            (self (int+ i 2) s (if (if (null? (first stack)) #f (int= 3 (first stack))) (List reverse args) ()))
+                                            (if (null? s) %lost (take (int- k 1) (rest s) (pair (first s) args)))))
+                                      (first (rest stack)) (rest (rest stack)) ())))
+                                ((int= d 17) (if (null? given) (self (int+ i 2) (pair () stack) ()) (self (int+ i 2) (pair (first given) stack) (rest given))))
+                                ((int= d 12) (self (int+ i 2) (pair () (if (if (null? stack) #t (null? (rest stack))) () (rest (rest stack)))) given))
+                                (#t (self (int+ i 2) () given))))
+                       (if (int< (int+ i 1) length) (%byte plain (int+ i 1)) 0)))
+                     (#t (self (int+ i 1) () given))))
+            (%byte plain i))
+           stack))
+     %lead stack ())))
+
+; The bytes of the subroutine ENTRY undone, kept in CTX once made.
+(def %undone
+  (fn (_ ctx entry)
+    ((fn (_ held)
+       (if (null? held)
+           ((fn (_ plain) ((vref 2 ctx) set! (first entry) plain) plain)
+            (%crypt (vref 0 ctx) (first (rest (rest (rest entry)))) (first (rest (rest (rest (rest entry))))) %charstring-key #t))
+           held))
+     ((vref 2 ctx) get (first entry)))))
+
+; The subroutines the charstrings KEPT call, marked by number in a
+; table; nil when one of them calls a subroutine that cannot be told.
+; SUBRS is as %subrs answers, of the buffer B.
+(def %called
+  (fn (_ b subrs kept)
+    (def ctx (Vector of b (Dict make) (Dict make) (Dict make)))
+    ((fn (each l) (unless (null? l) (do ((vref 1 ctx) set! (first (first l)) (first l)) (each (rest l))))) (first (rest (rest subrs))))
+    ((fn (self l)
+       (match ((null? l) (vref 3 ctx))
+              ((obj-same? %lost
+                 ((fn (_ data length) (%run ctx (%crypt b data length %charstring-key #t) length () 0))
+                  (first (rest (rest (rest (first l))))) (first (rest (rest (rest (rest (first l))))))))
+               ())
+              (#t (self (rest l)))))
+     kept)))
+
 ; The name the font's encoding gives character C, or nil.
 (def type1-encoded
   (fn (_ f c)
@@ -281,9 +400,28 @@
                     ((%seac? b (first (rest (rest (rest (first l))))) (first (rest (rest (rest (rest (first l))))))) ())
                     (#t (self (rest l) (pair (first l) out)))))
            (first (rest (rest (rest (rest found))))) ())))
+    ; The subroutines, when they stand before the charstrings, and the
+    ; marks of those called; nil when they are all to be kept.
+    (def subrs
+      (if (null? kept) ()
+          ((fn (_ s) (if (null? s) () (if (int< (first found) (first (rest s))) () s))) (%subrs b n))))
+    (def called (if (null? subrs) () (%called b subrs kept)))
     (if (null? kept) ()
         ((fn (_ w)
-           (Bytes put w (list b 0 (first found)))
+           ; What comes before the count of charstrings: as it is, or
+           ; with the subroutines none of them calls left out.  The
+           ; first four are the ones every font has, and stay.
+           (if (null? called)
+               (Bytes put w (list b 0 (first found)))
+               (do (Bytes put w (list b 0 (first subrs)))
+                   ((fn (each l)
+                      (unless (null? l)
+                        (do (when (if (int< (first (first l)) 4) #t (called get (first (first l))))
+                              (do (Bytes put w (list b (first (rest (first l))) (int- (first (rest (rest (first l)))) (first (rest (first l))))))
+                                  (Bytes put-u8 w 10)))
+                            (each (rest l)))))
+                    (first (rest (rest subrs))))
+                   (Bytes put w (list b (first (rest subrs)) (int- (first found) (first (rest subrs)))))))
            (Bytes put w (Str8 str ((fn (self l k) (if (null? l) k (self (rest l) (int+ k 1)))) kept 0)))
            (Bytes put w (list b (first (rest found)) (int- (first (rest (rest found))) (first (rest found)))))
            ((fn (each l)
