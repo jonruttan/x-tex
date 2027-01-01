@@ -64,6 +64,55 @@ segment is 30900 bytes.
 ---
     (("Type1" "QVNWZR+CMR10" 12 111 "750.002" 0) ("QVNWZR+CMR10" 4 (-40 -250 1009 750) 0 69) (4287 #t 545 "FlateDecode" #t) #t)
 
+### the font's subroutines: the first four, and of the rest only those the characters set call
+
+`t1disasm` shows cmr10.pfb with 102 subroutines.  Its characters fi, A,
+H, V, e, l and o call 0, 1, 2, 5, 6, 67 and 68, and 4 to change hints,
+and none of those calls another; 3 stays with the first four.  The
+encrypted part is undone here as Adobe's Type 1 book undoes it, from the
+key 55665, and the subroutines are read in order: `dup`, a number, a
+length, `RD`, that many bytes, `NP`.
+
+```tex
+(import x/codec/pdf)
+(import x/core/doors int+ int- int* int< int= int& int^ int>> char->int str-byte-ref str-byte-sub)
+(def made (Bytes copy (pdf-of-dvi (Bytes of-file "tests/fixtures/hello.dvi") (tex-font-finder (list "resources/tfm/"))
+                                  (tex-outline-finder (list "resources/type1/")) "x-tex")))
+(def f (Pdf open (first made) (Bytes length made)))
+(def font (Pdf lookup f (Pdf lookup f (Pdf lookup f (first (Pdf pages f)) "Resources") "Font") "F1"))
+(def program (Pdf lookup f (Pdf lookup f font "FontDescriptor") "FontFile"))
+(def data (Pdf data f program))
+(def n (Pdf lookup f program "Length2"))
+(def plain
+  ((fn (_ w)
+     ((fn (self i r)
+        (unless (int= i n)
+          ((fn (_ c) (Bytes put-u8 w (int^ c (int>> r 8))) (self (int+ i 1) (int& (int+ (int* (int+ c r) 52845) 22719) 65535)))
+           (char->int (str-byte-ref (first data) (int+ (int+ (first (rest data)) 4287) i))))))
+      0 55665)
+     (Bytes written w))
+   (Bytes writer)))
+; The number at I of the undone part, and where it ends.
+(def number
+  (fn (_ i)
+    ((fn (self j x)
+       ((fn (_ c) (if (if (int< 47 c) (int< c 58) #f) (self (int+ j 1) (int+ (int* 10 x) (int- c 48))) (list x j)))
+        (Bytes ref plain j)))
+     i 0)))
+(write
+  ((fn (self i out)
+     (if (Bytes same? (Bytes sub plain i 4) (Bytes of "dup "))
+         ((fn (_ k)
+            ((fn (_ l) (self (int+ (int+ (first (rest l)) 8) (first l)) (pair (first k) out)))
+             (number (int+ 1 (first (rest k))))))
+          (number (int+ i 4)))
+         (List reverse out)))
+   ((fn (past i) (if (int< 32 (Bytes ref plain i)) i (past (int+ i 1)))) (int+ (Bytes find plain "/Subrs 102 array") 16))
+   ()))
+```
+---
+    (0 1 2 3 4 5 6 67 68)
+
 ## a file
 
 ### two sizes of one font are one font of the PDF file, selected at each size; a page for each page of the DVI file; an italic font beside an upright one

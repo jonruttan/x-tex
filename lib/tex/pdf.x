@@ -35,8 +35,7 @@
 ; whole.  The codes of a string are the font's own, so no encoding is
 ; named.
 ;
-; Not yet here: a font's subroutines cut to those its characters call,
-; paper other than US Letter, and \special.
+; Not yet here: paper other than US Letter, and \special.
 (module tex/pdf)
 
 (import tex/vec vref vset!)

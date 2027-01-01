@@ -50,7 +50,7 @@ waits for its page, the log file, error recovery, and `\dump`. A run that
 meets what is not here stops and says which.
 
 A PDF file is the DVI file's pages and no more: a font is cut to the
-characters a file sets but keeps all of its subroutines, and `manfnt` has no
+characters a file sets and the subroutines those call, and `manfnt` has no
 outline here, so a file that sets it has no PDF file.  Text copied out of a
 reader is Unicode, by the names the fonts give their characters (`tex/glyphs`);
 a few pieces that signs are built from, as the hook of an arrow or the
