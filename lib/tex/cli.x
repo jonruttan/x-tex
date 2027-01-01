@@ -150,12 +150,15 @@
 
 ; The run T obeys its input to \end: #t when a page was shipped.  The
 ; files it was reading are closed, and an error is raised with the line
-; it was met on, and DATA.
+; it was met on, and DATA.  x frees nothing until it is asked to, and a
+; short run ends before it has asked (tick!), so what the run left is freed
+; here, where it finished or stopped.
 (def %obey
   (fn (_ t data)
     (def ended (guard (e (pair (lit failed) e)) (pair (lit ran) (tex-run! t))))
     (def line (line-number t))
     (input-close! t)
+    (Heap collect)
     (match ((eq? (first ended) (lit ran)) (rest ended))
            ((Err err? (rest ended))
              (Err raise (lit tex)
