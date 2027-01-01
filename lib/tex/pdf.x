@@ -29,11 +29,13 @@
 ; The PDF reader's place is counted in millionths of a DVI unit, which
 ; takes a word of 64 bits.
 ;
-; A font is the Type 1 program of its name, whole, and a file says of
-; each font it uses what tex/type1 reads from the program.  The codes of
-; a string are the font's own, so no encoding is named.
+; A font is the Type 1 program of its name, cut to the characters the
+; file sets (tex/type1), and a file says of each font it uses what
+; tex/type1 reads from the program.  A font that cannot be cut is carried
+; whole.  The codes of a string are the font's own, so no encoding is
+; named.
 ;
-; Not yet here: a font's part in place of the whole,
+; Not yet here: a font's subroutines cut to those its characters call,
 ; the Unicode of a character for a reader that copies text, paper other
 ; than US Letter, and \special.
 (module tex/pdf)
@@ -44,7 +46,7 @@
 (import x/type/err)
 (import x/type/dict)
 (import tex/tfm tfm-load tfm-char? tfm-width tfm-first tfm-last)
-(import tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program)
+(import tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program type1-subset)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-sub str-byte-len obj-same?)
 
 (def %bad (fn (_ what) (Err raise (lit dvi) (Str8 append "DVI file " what) ())))
@@ -87,6 +89,24 @@
   (fn (_ w c)
     (Bytes put-u8 w (Bytes ref (list %hex 0 16) (int/ c 16)))
     (Bytes put-u8 w (Bytes ref (list %hex 0 16) (int% c 16)))))
+
+; --- a font's part ------------------------------------------------------------
+
+; The characters marked in USED, a vector of 256, lowest first.
+(def %marked
+  (fn (_ used) ((fn (self c out) (if (int< c 0) out (self (int- c 1) (if (vref c used) (pair c out) out)))) 255 ())))
+
+; The six capital letters that go before the name of a font's part (PDF
+; 32000-1, 9.6.4): the same for the same characters CODES, and as good
+; as never the same for others.  They are a number in base 26 that each
+; code in turn multiplies by 31 and adds itself to, kept below 26^6.
+(def %tag
+  (fn (_ codes)
+    ((fn (letters h k text)
+       (if (int= k 6) text
+           (letters (int/ h 26) (int+ k 1) (Str8 append text (str-byte-sub "ABCDEFGHIJKLMNOPQRSTUVWXYZ" (int% h 26) 1)))))
+     ((fn (self l h) (if (null? l) h (self (rest l) (int% (int+ (int* h 31) (int+ 1 (first l))) 308915776)))) codes 0)
+     0 "")))
 
 ; --- the DVI file ------------------------------------------------------------
 
@@ -134,10 +154,11 @@
     (Bytes put out "\n")
 
     ; --- fonts ---
-    ; A font of the PDF file by its name: (RESOURCE-NUMBER METRICS), the
-    ; metrics those of the font a thousand points high, and its object's
-    ; number after them once it is written.  And a font of the DVI file by
-    ; its number: (NAME SIZE METRICS-AT-THAT-SIZE).
+    ; A font of the PDF file by its name, a vector: its number among the
+    ; page's resources, its metrics a thousand points high, the characters
+    ; of it that are set, and its object's number once that is written.
+    ; And a font of the DVI file by its number: (NAME SIZE
+    ; METRICS-AT-THAT-SIZE).
     (def named (Vector of ()))
     (def named-get
       (fn (_ name)
@@ -157,8 +178,8 @@
                   (vset! 0 (pair (pair name f) (vref 0 named)) named)
                   (vset! 0 (pair name (vref 0 names)) names)
                   f)
-                (list (int+ 1 ((fn (self l k) (if (null? l) k (self (rest l) (int+ k 1)))) (vref 0 names) 0))
-                      (metrics name 65536000)))
+                (Vector of (int+ 1 ((fn (self l k) (if (null? l) k (self (rest l) (int+ k 1)))) (vref 0 names) 0))
+                           (metrics name 65536000) (Vector make 256 #f) ()))
                got))
          (named-get name))))
     (def width-of (fn (_ font c) (%nearest (int* (tfm-width font c) 1000) 65536)))
@@ -219,9 +240,9 @@
           (#t
             (do (close-run!)
                 ((fn (_ tf)
-                   (unless (if (null? tf) #f (if (int= (first tf) (first pdf-font)) (int= (rest tf) size) #f))
-                     (do (put! (Str8 append "/F" (Str8 str (first pdf-font)) " " (Str8 str size) " Tf\n"))
-                         (vset! 5 (pair (first pdf-font) size) text))))
+                   (unless (if (null? tf) #f (if (int= (first tf) (vref 0 pdf-font)) (int= (rest tf) size) #f))
+                     (do (put! (Str8 append "/F" (Str8 str (vref 0 pdf-font)) " " (Str8 str size) " Tf\n"))
+                         (vset! 5 (pair (vref 0 pdf-font) size) text))))
                  (vref 5 text))
                 (put! (Str8 append "1 0 0 1 " (Str8 str (vref 0 at)) " " (Str8 str (int- 0 (vref 1 at))) " Tm [<"))
                 (vset! 1 #t text)
@@ -229,7 +250,8 @@
                 (vset! 3 f text)
                 (vset! 4 (int* (vref 0 at) 1000000) text))))
         (%put-hex! (vref 0 page) c)
-        (vset! 4 (int+ (vref 4 text) (int* (width-of (first (rest pdf-font)) c) size)) text)))
+        (when (int< c 256) (vset! c #t (vref 2 pdf-font)))
+        (vset! 4 (int+ (vref 4 text) (int* (width-of (vref 1 pdf-font) c) size)) text)))
 
     ; A rule HIGH by WIDE with its lower left corner where the DVI reader
     ; is, when it has any size.
@@ -335,13 +357,17 @@
          (do ((fn (_ name f)
                 ((fn (_ file)
                    (when (null? file) (Err raise (lit dvi) "No Type 1 file for the font" name))
-                   ((fn (_ t1 dict descriptor program font)
-                      ((fn (_ parts)
-                         (stream! program
-                           (Str8 append "/Length1 " (Str8 str (first parts)) " /Length2 " (Str8 str (first (rest parts)))
-                                        " /Length3 " (Str8 str (first (rest (rest parts)))) " ")
-                           (rest (rest (rest parts)))))
-                       (type1-program t1))
+                   ((fn (_ t1 dict descriptor program font used)
+                      ; The font's part, or nil when it cannot be cut; then the
+                      ; program, the name, and the first and last characters
+                      ; the file says the widths of.
+                      ((fn (_ codes)
+                      ((fn (_ part)
+                      ((fn (_ parts title low high)
+                      (stream! program
+                        (Str8 append "/Length1 " (Str8 str (first parts)) " /Length2 " (Str8 str (first (rest parts)))
+                                     " /Length3 " (Str8 str (first (rest (rest parts)))) " ")
+                        (rest (rest (rest parts))))
                       ; Flags: a font of symbols, bit 3, since its codes are
                       ; its own; bit 1 for one of a fixed pitch, bit 7 for an
                       ; italic one.  PDF asks for an ascent, a descent and
@@ -350,7 +376,7 @@
                       ; them.
                       ((fn (_ box)
                          (object! descriptor
-                           (Str8 append "<< /Type /FontDescriptor /FontName /" (type1-name t1) " /Flags "
+                           (Str8 append "<< /Type /FontDescriptor /FontName /" title " /Flags "
                              (Str8 str (int+ 4 (int+ (if (type1-fixed? t1) 1 0) (if (str=? (type1-italic t1) "0") 0 64))))
                              " /FontBBox [" (Str8 join " " box) "] /ItalicAngle " (type1-italic t1) " /Ascent "
                              (first (rest (rest (rest box)))) " /Descent " (first (rest box)) " /CapHeight "
@@ -358,16 +384,25 @@
                              " /FontFile " (Str8 str program) " 0 R >>")))
                        (type1-bbox t1))
                       (object! dict
-                        (Str8 append "<< /Type /Font /Subtype /Type1 /BaseFont /" (type1-name t1) " /FirstChar "
-                          (Str8 str (tfm-first font)) " /LastChar " (Str8 str (tfm-last font)) " /Widths ["
+                        (Str8 append "<< /Type /Font /Subtype /Type1 /BaseFont /" title " /FirstChar "
+                          (Str8 str low) " /LastChar " (Str8 str high) " /Widths ["
                           (Str8 join " "
                             ((fn (self c)
-                               (if (int< (tfm-last font) c) ()
-                                   (pair (if (tfm-char? font c) (%thousandths (width-of font c)) "0") (self (int+ c 1)))))
-                             (tfm-first font)))
-                          "] /FontDescriptor " (Str8 str descriptor) " 0 R >>"))
-                      (%set-rest! (rest f) (list dict)))
-                    (type1-load name file) (promise!) (promise!) (promise!) (first (rest f))))
+                               (if (int< high c) ()
+                                   (pair (if (if (tfm-char? font c) (if (null? part) #t (vref c used)) #f)
+                                             (%thousandths (width-of font c))
+                                             "0")
+                                         (self (int+ c 1)))))
+                             low))
+                          "] /FontDescriptor " (Str8 str descriptor) " 0 R >>")))
+                       (if (null? part) (type1-program t1) part)
+                       (if (null? part) (type1-name t1) (Str8 append (%tag codes) "+" (type1-name t1)))
+                       (if (null? part) (tfm-first font) (first codes))
+                       (if (null? part) (tfm-last font) ((fn (self l) (if (null? (rest l)) (first l) (self (rest l)))) codes))))
+                       (type1-subset t1 codes)))
+                       (%marked used))
+                      (vset! 3 dict f))
+                    (type1-load name file) (promise!) (promise!) (promise!) (vref 1 f) (vref 2 f)))
                  (find-pfb name)))
               (first l) (named-get (first l)))
              (each (rest l)))))
@@ -376,7 +411,7 @@
       (Str8 append "<< /Font << "
         (Str8 join " "
           (List map
-            (fn (_ name) ((fn (_ f) (Str8 append "/F" (Str8 str (first f)) " " (Str8 str (first (rest (rest f)))) " 0 R")) (named-get name)))
+            (fn (_ name) ((fn (_ f) (Str8 append "/F" (Str8 str (vref 0 f)) " " (Str8 str (vref 3 f)) " 0 R")) (named-get name)))
             (List reverse (vref 0 names))))
         " >> /ProcSet [/PDF /Text] >>"))
     (object! 2
