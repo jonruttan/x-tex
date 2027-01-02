@@ -35,10 +35,16 @@
 ; whole.  The codes of a string are the font's own, so no encoding is
 ; named.
 ;
-; A \special that asks for a colour is obeyed (tex/colour), and any other
-; passed over.  The colour is set when the next character or rule is, so
-; words in one colour stay one array.  A colour goes on over a page until
-; it is popped, where a PDF page begins in black.
+; A \special that asks for a colour (tex/colour) or makes a link (tex/link)
+; is obeyed, and any other passed over.  The colour is set when the next
+; character or rule is, so words in one colour stay one array.  A colour
+; goes on over a page until it is popped, where a PDF page begins in
+; black.
+;
+; A link is the areas its characters and rules take up, one for each box
+; its text is in: TeX puts a line in a box of its own, so a link broken
+; over lines is an area on each.  A link goes on over a page as a colour
+; does.
 (module tex/pdf)
 
 (import tex/vec vref vset!)
@@ -50,6 +56,7 @@
 (import tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program type1-subset type1-encoded)
 (import tex/glyphs glyph-unicode)
 (import tex/colour special-colour)
+(import tex/link special-link link-uri)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-sub str-byte-len obj-same?)
 
 (def %bad (fn (_ what) (Err raise (lit dvi) (Str8 append "DVI file " what) ())))
@@ -68,6 +75,12 @@
   (fn (_ num den)
     ((fn (self r n out) (if (int= n 0) (Str8 append "0." out) (self (int% (int* r 10) den) (int- n 1) (Str8 append out (Str8 str (int/ (int* r 10) den))))))
      num 16 "")))
+
+; The first PLACES digits of the fraction NUM/DEN, as a whole number.
+(def %digits
+  (fn (_ num den places)
+    ((fn (self r n out) (if (int= n 0) out (self (int% (int* r 10) den) (int- n 1) (int+ (int* out 10) (int/ (int* r 10) den)))))
+     num places 0)))
 
 ; N thousandths as a number: -1500 is -1.5.
 (def %thousandths
@@ -261,6 +274,12 @@
     (unless (int= 2 (Bytes ref dvi 1)) (%bad "is not of the kind TeX writes"))
     (def cm (matrix (%number dvi 2 4 #f) (%number dvi 6 4 #f) (%number dvi 10 4 #f)))
     (def comment (str-byte-sub (first dvi) (int+ (first (rest dvi)) 15) (Bytes ref dvi 14)))
+    ; A unit in thousandths of 1/72 inch, times 10^10; and a place across
+    ; and a place down, as the page has them from its lower left corner.
+    (def unit
+      (%digits (int* (int* (%number dvi 2 4 #f) 72) (%number dvi 10 4 #f)) (int* (int* (%number dvi 6 4 #f) 254000) 1000) 13))
+    (def across (fn (_ h) (%thousandths (int+ 72000 (%nearest (int* h unit) 10000000000)))))
+    (def up (fn (_ v) (%thousandths (int- (int- (first (rest paper)) 72000) (%nearest (int* v unit) 10000000000)))))
 
     ; The page being written: its contents, and the state of the reader
     ; of the DVI file and of the reader of the PDF file.
@@ -288,13 +307,104 @@
           (do (close-run!)
               (put! (Str8 append (vref 0 colour) "\n"))
               (vset! 1 (vref 0 colour) colour)))))
+    ; --- links ---
+    ; (OPEN AREAS WAITING DEPTH): the anchors open, the innermost first;
+    ; the areas of this page, each (TARGET LEFT TOP RIGHT BOTTOM) in the
+    ; DVI file's units, down from the top; the names of places with nothing
+    ; set after them yet; and how many pushes the DVI reader is inside.
+    ; An anchor that is a link is a vector, (TARGET DEPTH AREA), DEPTH the
+    ; pushes it was opened inside and AREA what it has covered since its
+    ; box began; one that is only a place is nil.
+    (def links (Vector of () () () 0))
+    ; The places by name, each (PAGE TOP); those of this page, (NAME TOP);
+    ; and the areas of the pages done, (OBJECT . AREAS).
+    (def places (Dict make))
+    (def here (Vector of ()))
+    (def linked (Vector of ()))
+    (def end-area!
+      (fn (_ link)
+        (unless (null? (vref 2 link))
+          (do (vset! 1 (pair (pair (vref 0 link) (vref 2 link)) (vref 1 links)) links)
+              (vset! 2 () link)))))
+    ; The names waiting are of a place as high as TOP.
+    (def place-waiting!
+      (fn (_ top)
+        ((fn (each l) (unless (null? l) (do (vset! 0 (pair (list (first l) top) (vref 0 here)) here) (each (rest l)))))
+         (vref 2 links))
+        (vset! 2 () links)))
+    ; Something is set from LEFT to RIGHT and TOP to BOTTOM, in a line as
+    ; high as LINE.
+    (def cover!
+      (fn (_ left top right bottom line)
+        (unless (null? (vref 2 links)) (place-waiting! line))
+        ((fn (_ link)
+           (unless (null? link)
+             (unless (int< (vref 3 links) (vref 1 link))
+               (vset! 2
+                 ((fn (_ area)
+                    (if (null? area) (list left top right bottom)
+                        ((fn (_ l t r b)
+                           (list (if (int< left l) left l) (if (int< top t) top t) (if (int< r right) right r) (if (int< b bottom) bottom b)))
+                         (first area) (first (rest area)) (first (rest (rest area))) (first (rest (rest (rest area)))))))
+                  (vref 2 link))
+                 link))))
+         ((fn (self l) (match ((null? l) ()) ((null? (first l)) (self (rest l))) (#t (first l)))) (vref 0 links)))))
+    ; A box has ended: an area is no wider than the box it is in.
+    (def end-box!
+      (fn (_)
+        ((fn (each l)
+           (unless (null? l)
+             (do (unless (null? (first l)) (when (int< (vref 3 links) (vref 1 (first l))) (end-area! (first l))))
+                 (each (rest l)))))
+         (vref 0 links))))
+    (def link!
+      (fn (_ asked)
+        (match
+          ((eq? (first asked) (lit close))
+            (unless (null? (vref 0 links))
+              (do (unless (null? (first (vref 0 links))) (end-area! (first (vref 0 links))))
+                  (vset! 0 (rest (vref 0 links)) links))))
+          (#t
+            ((fn (_ href name)
+               (unless (null? name) (vset! 2 (pair name (vref 2 links)) links))
+               (vset! 0 (pair (if (null? href) () (Vector of href (vref 3 links) ())) (vref 0 links)) links))
+             (first (rest asked)) (first (rest (rest asked))))))))
+    ; The links of the page NUMBER are put by, and the answer is what the
+    ; page says of them.
+    (def end-links!
+      (fn (_ number)
+        (unless (null? (vref 2 links)) (place-waiting! (vref 1 at)))
+        ((fn (each l)
+           (unless (null? l)
+             (do (when (null? (places get (first (first l)))) (places set! (first (first l)) (list number (first (rest (first l))))))
+                 (each (rest l)))))
+         (List reverse (vref 0 here)))
+        (vset! 0 () here)
+        ((fn (each l) (unless (null? l) (do (unless (null? (first l)) (end-area! (first l))) (each (rest l))))) (vref 0 links))
+        (if (null? (vref 1 links)) ""
+            ((fn (_ object)
+               (vset! 0 (pair (pair object (List reverse (vref 1 links))) (vref 0 linked)) linked)
+               (vset! 1 () links)
+               (Str8 append " /Annots " (Str8 str object) " 0 R"))
+             (promise!)))))
+    ; What a link to HREF does, or nil when it is to a place the file does
+    ; not have.  A place is shown from its line down.
+    (def action
+      (fn (_ href)
+        (if (if (int= 0 (str-byte-len href)) #f (str=? "#" (str-byte-sub href 0 1)))
+            ((fn (_ place)
+               (if (null? place) ()
+                   (Str8 append "/Dest [" (Str8 str (first place)) " 0 R /XYZ null " (up (first (rest place))) " null]")))
+             (places get (str-byte-sub href 1 (int- (str-byte-len href) 1))))
+            (Str8 append "/A << /S /URI /URI (" (link-uri href) ") >>"))))
+
     ; The words of a \special.  A push of a colour that is not known leaves
     ; the colour as it is, and has its pop all the same.  A colour set
     ; with no push ends those pushed, as it does for dvips.
     (def special!
       (fn (_ words)
         ((fn (_ asked)
-           (unless (null? asked)
+           (if (null? asked) ((fn (_ asked) (unless (null? asked) (link! asked))) (special-link words))
              ((fn (_ verb operator)
                 (match
                   ((eq? verb (lit pop))
@@ -337,6 +447,10 @@
                 (vset! 2 (vref 1 at) text)
                 (vset! 3 f text)
                 (vset! 4 (int* (vref 0 at) 1000000) text))))
+        (unless (if (null? (vref 0 links)) (null? (vref 2 links)) #f)
+          ((fn (_ m h v)
+             (cover! h (int- v (tfm-height m c)) (int+ h (tfm-width m c)) (int+ v (tfm-depth m c)) (int- v size)))
+           (first (rest (rest f))) (vref 0 at) (vref 1 at)))
         (%put-hex! (vref 0 page) c)
         (when (int< c 256) (vset! c #t (vref 2 pdf-font)))
         (vset! 4 (int+ (vref 4 text) (int* (width-of (vref 1 pdf-font) c) size)) text)))
@@ -349,7 +463,8 @@
           (do (close-text!)
               (show-colour!)
               (put! (Str8 append (Str8 str (vref 0 at)) " " (Str8 str (int- 0 (vref 1 at))) " " (Str8 str wide) " "
-                                 (Str8 str high) " re f\n"))))))
+                                 (Str8 str high) " re f\n"))
+              (cover! (vref 0 at) (int- (vref 1 at) high) (int+ (vref 0 at) wide) (vref 1 at) (int- (vref 1 at) high))))))
 
     (def end-page!
       (fn (_)
@@ -358,7 +473,7 @@
            (stream! contents "" (list (Bytes of cm) (Bytes written (vref 0 page))))
            (object! number
              (Str8 append "<< /Type /Page /Parent 2 0 R /Resources " (Str8 str resources) " 0 R /Contents "
-                          (Str8 str contents) " 0 R >>"))
+                          (Str8 str contents) " 0 R" (end-links! number) " >>"))
            (vset! 0 (pair number (vref 0 pages)) pages))
          (promise!) (promise!))))
 
@@ -404,6 +519,7 @@
               (do (vset! 0 (Bytes writer) page)
                   ((fn (zero k) (when (int< k 6) (do (vset! k 0 at) (zero (int+ k 1))))) 0)
                   (vset! 0 () stack)
+                  (vset! 3 0 links)
                   (vset! 0 () font)
                   (vset! 5 () text)
                   (vset! 1 %black colour)
@@ -411,11 +527,14 @@
             ((int= op 140) (do (end-page!) (self (int+ i 1))))
             ((int= op 141)
               (do (vset! 0 (pair (list (vref 0 at) (vref 1 at) (vref 2 at) (vref 3 at) (vref 4 at) (vref 5 at)) (vref 0 stack)) stack)
+                  (vset! 3 (int+ (vref 3 links) 1) links)
                   (self (int+ i 1))))
             ((int= op 142)
               (do (when (null? (vref 0 stack)) (%bad "pops what it did not push"))
                   ((fn (each l k) (unless (null? l) (do (vset! k (first l) at) (each (rest l) (int+ k 1))))) (first (vref 0 stack)) 0)
                   (vset! 0 (rest (vref 0 stack)) stack)
+                  (vset! 3 (int- (vref 3 links) 1) links)
+                  (end-box!)
                   (self (int+ i 1))))
             ((int< op 147) (do (move! 0 (arg (int- op 142) #t)) (self (int+ (int+ i 1) (int- op 142)))))
             ((int= op 147) (do (move! 0 (vref 2 at)) (self (int+ i 1))))
@@ -507,6 +626,29 @@
               (first l) (named-get (first l)))
              (each (rest l)))))
      (List reverse (vref 0 names)))
+    ; The links: each page's list of them, and each an object.  They have
+    ; no border; what shows a link is the colour its text is given.
+    ((fn (each l)
+       (unless (null? l)
+         (do (object! (first (first l))
+               (Str8 append "["
+                 (Str8 join " "
+                   ((fn (self areas)
+                      (if (null? areas) ()
+                          ((fn (_ does area)
+                             (if (null? does) (self (rest areas))
+                                 ((fn (_ number)
+                                    (object! number
+                                      (Str8 append "<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [" (across (first area)) " "
+                                        (up (first (rest (rest (rest area))))) " " (across (first (rest (rest area)))) " "
+                                        (up (first (rest area))) "] " does " >>"))
+                                    (pair (Str8 append (Str8 str number) " 0 R") (self (rest areas))))
+                                  (promise!))))
+                           (action (first (first areas))) (rest (first areas)))))
+                    (rest (first l))))
+                 "]"))
+             (each (rest l)))))
+     (List reverse (vref 0 linked)))
     (object! resources
       (Str8 append "<< /Font << "
         (Str8 join " "
