@@ -1,0 +1,13 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=12 \catcode`\&=12
+\year=2027 \month=1 \day=1 \time=0
+\font\rm=cmr10 \rm \baselineskip=12pt \hsize=100pt \parindent=0pt \parfillskip=0pt plus 1fil
+\tolerance=10000 \hbadness=10000
+\shipout\vbox{
+  \hbox{\special{html:<a href="http://x.org/(1)?a=1&amp;b=2 3">}one\special{html:</a>} no \special{html:<A HREF='#there'>}to \raise 3pt\hbox{up}\special{html:</A>}}
+  Words \special{html:<a href=http://over.org>}a link gp that runs over the end of its line\special{html:</a>} and no more.\par
+  \hbox{\special{html:<a href="#nowhere">}lost\special{html:</a>}\special{html:</a>}\special{html:<img src="x">}}
+  \hbox{\special{html:<a href="http://rule.org">}\vrule width 20pt height 8pt depth 2pt\special{html:</a>}\special{html:<a href="http://empty.org">}\special{html:</a>}}
+  \hbox{on \special{html:<a href="http://page.org">}to the}}
+\shipout\vbox{\hbox{next page\special{html:</a>}.}
+  \kern 50pt \hbox{\special{html:<a name="there">}\special{html:</a>}Target \special{html:<a name="both" href="#there">}both\special{html:</a>}}}
+\end

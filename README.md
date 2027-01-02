@@ -30,7 +30,7 @@ none, when a page is shipped as it stands.
 |---|---|---|
 | Font metrics (TFM), scaled as TeX scales them | `tex/tfm` | characters, ligature and kern programs, italic corrections, parameters, the larger sizes of a character and the pieces one is built of |
 | The DVI file, with TeX's choice of `w x y z` moves | `tex/dvi` | preamble, pages, fonts, rules, postamble |
-| The PDF file, made from the DVI file | `tex/pdf`, `tex/type1`, `tex/glyphs`, `tex/colour` | every character and rule where the DVI file puts it, on US Letter, legal, A3, A4 or A5 paper with TeX's inch of margin; the Computer Modern fonts as their Type 1 outlines, each cut to the characters the file sets, with the widths of the TFM files; colour, as `\special{color push ...}` asks for it; streams compressed by x-lang's own deflate |
+| The PDF file, made from the DVI file | `tex/pdf`, `tex/type1`, `tex/glyphs`, `tex/colour`, `tex/link` | every character and rule where the DVI file puts it, on US Letter, legal, A3, A4 or A5 paper with TeX's inch of margin; the Computer Modern fonts as their Type 1 outlines, each cut to the characters the file sets, with the widths of the TFM files; colour, as `\special{color push ...}` asks for it, and links, as `\special{html:<a href=...>}` does; streams compressed by x-lang's own deflate |
 | Lines into tokens by category code, `^^` notation | `tex/mouth` | `\input`, `\endinput` |
 | Numbers, dimensions, glue, keywords, file names | `tex/scan` | every unit, `true` units, `fil` to `filll`, `mu`; a font by its identifier, `\font` or a math family; `\fontdimen`, `\hyphenchar`, `\skewchar`; `\lastpenalty`, `\lastkern`, `\lastskip`, `\inputlineno`, `\badness`, `\prevgraf` |
 | Macros, conditionals and the rest of expansion | `tex/expand` | `\expandafter`, `\noexpand`, `\csname`, `\number`, `\romannumeral`, `\string`, `\fontname`, `\the` of a number, a dimension, glue, math glue, a font or a token list; `\if`, `\ifcat`, `\ifnum`, `\ifdim`, `\ifodd`, `\ifx`, `\ifcase`, `\ifvoid`, `\ifhbox`, `\ifvbox`, the mode tests |
@@ -64,8 +64,17 @@ text and the rules of a PDF file: `color push` and a colour, `color pop`, or
 `color` and a colour. A colour is `gray`, `rgb`, `cmyk` or `hsb` with its
 numbers from 0 to 1, or one of the 68 names of dvips, as `BurntOrange`, which
 are known by their case: `Red` is a colour and `red` is not. A colour that is
-not known leaves the colour as it was, and nothing is said of it. Every other
-`\special` is passed over, a page's `background` and links among them.
+not known leaves the colour as it was, and nothing is said of it.
+
+A `\special` in HyperTeX's words makes a link: `html:<a href="URL">` and
+`html:</a>` around its text, `html:<a name="NAME">` where a place is, and
+`html:<a href="#NAME">` for a link to it. TeX doubles a `#` in a `\special`,
+so it is written `\string#`. A link can go over lines and pages. It has no
+border: give its text a colour to show it. A link to a place the file does not
+have is left out, and nothing is said of it.
+
+Every other `\special` is passed over, a page's `background` and pictures among
+them.
 
 TeX hyphenates when a paragraph cannot be set within `\pretolerance`, and
 so does x-tex. `\patterns` are taken until the first paragraph is
