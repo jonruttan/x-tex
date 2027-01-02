@@ -35,7 +35,10 @@
 ; whole.  The codes of a string are the font's own, so no encoding is
 ; named.
 ;
-; Not yet here: \special.
+; A \special that asks for a colour is obeyed (tex/colour), and any other
+; passed over.  The colour is set when the next character or rule is, so
+; words in one colour stay one array.  A colour goes on over a page until
+; it is popped, where a PDF page begins in black.
 (module tex/pdf)
 
 (import tex/vec vref vset!)
@@ -46,6 +49,7 @@
 (import tex/tfm tfm-load tfm-char? tfm-width tfm-first tfm-last)
 (import tex/type1 type1-load type1-name type1-bbox type1-italic type1-fixed? type1-stem type1-program type1-subset type1-encoded)
 (import tex/glyphs glyph-unicode)
+(import tex/colour special-colour)
 (import x/core/doors int+ int- int* int/ int% int< int= str-byte-sub str-byte-len obj-same?)
 
 (def %bad (fn (_ what) (Err raise (lit dvi) (Str8 append "DVI file " what) ())))
@@ -53,6 +57,9 @@
 ; How many commands of the DVI file are obeyed between two collections:
 ; the figure tex/state measured for TeX's own commands.
 (def %collect-every 500)
+
+; The colour a PDF page begins in.
+(def %black "0 g")
 
 ; --- numbers -----------------------------------------------------------------
 
@@ -272,6 +279,34 @@
     (def close-run! (fn (_) (when (vref 1 text) (do (put! ">] TJ\n") (vset! 1 #f text)))))
     (def close-text! (fn (_) (close-run!) (when (vref 0 text) (do (put! "ET\n") (vset! 0 #f text)))))
 
+    ; (NOW SHOWN PUSHED): the operator of the colour that is to be, that of
+    ; the colour the PDF reader has, and the colours the pops go back to.
+    (def colour (Vector of %black %black ()))
+    (def show-colour!
+      (fn (_)
+        (unless (str=? (vref 0 colour) (vref 1 colour))
+          (do (close-run!)
+              (put! (Str8 append (vref 0 colour) "\n"))
+              (vset! 1 (vref 0 colour) colour)))))
+    ; The words of a \special.  A push of a colour that is not known leaves
+    ; the colour as it is, and has its pop all the same.  A colour set
+    ; with no push ends those pushed, as it does for dvips.
+    (def special!
+      (fn (_ words)
+        ((fn (_ asked)
+           (unless (null? asked)
+             ((fn (_ verb operator)
+                (match
+                  ((eq? verb (lit pop))
+                    (unless (null? (vref 2 colour))
+                      (do (vset! 0 (first (vref 2 colour)) colour)
+                          (vset! 2 (rest (vref 2 colour)) colour))))
+                  (#t
+                    (do (vset! 2 (if (eq? verb (lit push)) (pair (vref 0 colour) (vref 2 colour)) ()) colour)
+                        (unless (null? operator) (vset! 0 operator colour))))))
+              (first asked) (rest asked))))
+         (special-colour words))))
+
     ; Character C of the current font is set where the DVI reader is.
     (def char!
       (fn (_ c)
@@ -279,6 +314,7 @@
         (when (null? f) (%bad "sets a character before it selects a font"))
         (def pdf-font (font-named (first f)))
         (def size (first (rest f)))
+        (show-colour!)
         (unless (vref 0 text) (do (put! "BT\n") (vset! 0 #t text)))
         (match
           ((if (vref 1 text) (if (int= (vref 2 text) (vref 1 at)) (obj-same? (vref 3 text) f) #f) #f)
@@ -311,6 +347,7 @@
       (fn (_ high wide)
         (when (if (int< 0 high) (int< 0 wide) #f)
           (do (close-text!)
+              (show-colour!)
               (put! (Str8 append (Str8 str (vref 0 at)) " " (Str8 str (int- 0 (vref 1 at))) " " (Str8 str wide) " "
                                  (Str8 str high) " re f\n"))))))
 
@@ -369,6 +406,7 @@
                   (vset! 0 () stack)
                   (vset! 0 () font)
                   (vset! 5 () text)
+                  (vset! 1 %black colour)
                   (self (int+ i 45))))
             ((int= op 140) (do (end-page!) (self (int+ i 1))))
             ((int= op 141)
@@ -394,8 +432,12 @@
                  ((fn (_ f) (when (null? f) (%bad "selects a font it does not define")) (vset! 0 f font)) (numbered get n))
                  (self (int+ (int+ i 1) (if (int< op 235) 0 (int- op 234)))))
                (if (int< op 235) (int- op 171) (arg (int- op 234) #f))))
-            ; \special has no meaning here yet.
-            ((int< op 243) (self (int+ (int+ (int+ i 1) (int- op 238)) (arg (int- op 238) #f))))
+            ((int< op 243)
+              ((fn (_ start count)
+                 (when (int< len (int+ start count)) (%bad "ends inside a \\special"))
+                 (special! (str-byte-sub (first dvi) (int+ (first (rest dvi)) start) count))
+                 (self (int+ start count)))
+               (int+ (int+ i 1) (int- op 238)) (arg (int- op 238) #f)))
             ((int< op 247) (self (define-font! (arg (int- op 242) #f) (int+ i (int- op 242)))))
             ((int= op 247) (self (int+ (int+ i 15) (Bytes ref dvi (int+ i 14)))))
             ((int= op 248) ())

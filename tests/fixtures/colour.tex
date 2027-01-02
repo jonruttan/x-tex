@@ -1,0 +1,13 @@
+\catcode`\{=1 \catcode`\}=2 \catcode`\#=6
+\year=2027 \month=1 \day=1 \time=0
+\font\rm=cmr10 \rm
+\def\c#1{\special{color #1}}
+% Pushes inside a push, each popped; a rule; and a pop too many.
+\shipout\hbox{a\c{push rgb 1 0 0}b\c{push cmyk 0 1 .5 0}c\vrule width 5pt height 5pt\c{pop}d\c{pop}e\c{pop}f}
+% A colour no one knows has its pop.  Two specials with nothing between
+% them, and a special of another kind, change nothing.
+\shipout\hbox{\c{push Blue}g\c{push Nonesuch}h\c{pop}i\c{push gray 0.5}\c{pop}\special{other words}j}
+% The colour goes on over the page until its pop; one that is set ends
+% those pushed.
+\shipout\hbox{k\c{pop}l\c{push gray 0.25}\c{rgb 0 1 0}m\c{pop}n}
+\end
